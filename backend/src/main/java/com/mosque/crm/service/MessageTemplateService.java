@@ -427,8 +427,15 @@ public class MessageTemplateService {
             if (OrganizationMessageTemplate.CHANNEL_WHATSAPP.equals(template.getChannel())) {
                 List<EmailAttachment> documents = attachmentsFor(templateKey, organization, language,
                         template.isAttachTerms());
-                WhatsAppEnqueue queued = queueWhatsApp(organization, toPhone, body,
-                        whatsAppDocument(documents, language));
+                EmailAttachment document = whatsAppDocument(documents, language);
+                if (document == null && expectsMemberGuide(templateKey)) {
+                    // The guide is generated from the packaged manual; only a rendering failure
+                    // leaves it out, and that must not look like a normal send.
+                    result.setNote("Sent without the member guide: it could not be generated");
+                    log.error("Message template '{}' carries the member guide but it could not be generated "
+                            + "(language '{}')", templateKey, language);
+                }
+                WhatsAppEnqueue queued = queueWhatsApp(organization, toPhone, body, document);
                 result.setWhatsappQueued(queued.queued());
                 result.setWhatsappMessageId(queued.messageId());
                 if (!result.isWhatsappQueued()) {
@@ -454,11 +461,23 @@ public class MessageTemplateService {
 
             List<EmailAttachment> attachments = attachmentsFor(templateKey, organization, language,
                     template.isAttachTerms());
+            if (attachments.isEmpty() && expectsMemberGuide(templateKey)) {
+                result.setNote("Sent without the member guide: it could not be generated");
+                log.error("Message template '{}' carries the member guide but it could not be generated "
+                        + "(language '{}')", templateKey, language);
+            }
 
-            result.setEmailSent(emailService.sendTemplateEmail(toEmail, subject, html, attachments));
-            if (!result.isEmailSent()) {
-                result.setFailureReason("The mail service did not accept the message");
+            EmailService.EmailDelivery email = emailService.sendTemplateEmail(toEmail, subject, html, attachments);
+            result.setEmailSent(email.sent());
+            if (!email.sent()) {
+                result.setFailureReason(email.reason() == null
+                        ? "The mail service did not accept the message"
+                        : email.reason());
                 log.warn("Email delivery of '{}' to {} was not accepted by the mail service", templateKey, recipientName);
+            } else if (email.attachmentsDropped()) {
+                result.setNote(email.reason());
+                log.warn("Email delivery of '{}' to {} went out without its attachment(s): {}",
+                        templateKey, recipientName, email.reason());
             }
             return result;
         } catch (Exception e) {
@@ -618,9 +637,10 @@ public class MessageTemplateService {
                 && MessageTemplateDefinitions.JOIN_REQUEST_APPROVED.equals(definition.getKey());
 
         String html = wrapHtml(organization, testBanner(language) + convertToHtml(renderedBody), termsHtml, language);
-        boolean sent = emailService.sendTemplateEmail(toEmail, "[Test] " + renderedSubject, html, attachments);
+        EmailService.EmailDelivery email = emailService.sendTemplateEmail(
+                toEmail, "[Test] " + renderedSubject, html, attachments);
 
-        if (!sent) {
+        if (!email.sent()) {
             result.setStatus(MessageTemplateTestResultDTO.STATUS_FAILED);
             result.setMessage(dutch
                     ? "De mailservice heeft het bericht niet geaccepteerd. Controleer de mailserverinstellingen en de backend-log."
@@ -633,6 +653,13 @@ public class MessageTemplateService {
         StringBuilder message = new StringBuilder(dutch
                 ? "Testbericht verzonden naar " + toEmail
                 : "Test message sent to " + toEmail);
+        if (email.attachmentsDropped()) {
+            message.append(dutch
+                    ? " — zonder bijlage: de mailservice weigerde de bijlage."
+                    : " — without the attachment: the mail service refused it.");
+            result.setMessage(message.toString());
+            return result;
+        }
         if (guideAttached) {
             message.append(dutch
                     ? " met de ledenhandleiding als bijlage"
@@ -853,10 +880,15 @@ public class MessageTemplateService {
      * {@code null} for every other template (or when PDF generation failed).
      */
     private EmailAttachment memberGuideFor(String templateKey, Organization organization, String language) {
-        if (!MessageTemplateDefinitions.JOIN_REQUEST_APPROVED.equals(templateKey)) {
+        if (!expectsMemberGuide(templateKey)) {
             return null;
         }
         return memberGuideService.attachment(organization, language);
+    }
+
+    /** True for the one template that must always carry the member guide. */
+    private boolean expectsMemberGuide(String templateKey) {
+        return MessageTemplateDefinitions.JOIN_REQUEST_APPROVED.equals(templateKey);
     }
 
     /** The guide's file name for templates that carry it, without rendering the PDF. */
@@ -1146,6 +1178,7 @@ public class MessageTemplateService {
         private boolean whatsappQueued;
         private Long whatsappMessageId;
         private String failureReason;
+        private String note;
 
         public boolean isEmailSent() { return emailSent; }
         public void setEmailSent(boolean emailSent) { this.emailSent = emailSent; }
@@ -1160,6 +1193,13 @@ public class MessageTemplateService {
         /** Admin-facing explanation when nothing was delivered. */
         public String getFailureReason() { return failureReason; }
         public void setFailureReason(String failureReason) { this.failureReason = failureReason; }
+
+        /**
+         * Admin-facing caveat about a message that <em>was</em> delivered — e.g. the mail service
+         * refused the attachment, so the guide is missing from an email that otherwise went out.
+         */
+        public String getNote() { return note; }
+        public void setNote(String note) { this.note = note; }
 
         public boolean isDelivered() { return emailSent || whatsappQueued; }
     }

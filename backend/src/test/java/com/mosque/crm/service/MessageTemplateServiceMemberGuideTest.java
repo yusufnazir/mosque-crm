@@ -85,7 +85,7 @@ class MessageTemplateServiceMemberGuideTest {
                 MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, "nl")).thenReturn(Optional.empty());
         when(memberGuideService.attachment(organization, "nl")).thenReturn(
                 new EmailAttachment("ledenhandleiding.pdf", "application/pdf", "JVBERi0="));
-        when(emailService.sendTemplateEmail(anyString(), anyString(), anyString(), any())).thenReturn(true);
+        when(emailService.sendTemplateEmail(anyString(), anyString(), anyString(), any())).thenReturn(EmailService.EmailDelivery.ok());
 
         service.dispatch(MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, organization, "nl",
                 "Ahmed Rahman", "ahmed@example.com", "+597 700 2000", null);
@@ -103,7 +103,7 @@ class MessageTemplateServiceMemberGuideTest {
                 MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, "en")).thenReturn(Optional.empty());
         when(memberGuideService.attachment(organization, "en")).thenReturn(
                 new EmailAttachment("member-guide.pdf", "application/pdf", "JVBERi0="));
-        when(emailService.sendTemplateEmail(anyString(), anyString(), anyString(), any())).thenReturn(true);
+        when(emailService.sendTemplateEmail(anyString(), anyString(), anyString(), any())).thenReturn(EmailService.EmailDelivery.ok());
 
         service.dispatch(MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, organization, "en",
                 "Ahmed Rahman", "ahmed@example.com", null, null);
@@ -115,11 +115,34 @@ class MessageTemplateServiceMemberGuideTest {
                 .containsExactly("member-guide.pdf");
     }
 
+    /**
+     * A mail service that refuses the attachment must not look like a complete send: the message
+     * goes out anyway, but the caller has to be able to say the guide is missing.
+     */
+    @Test
+    void emailThatLostItsAttachmentReportsIt() {
+        when(templateRepository.findByOrganizationIdAndTemplateKeyAndLanguage(3L,
+                MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, "en")).thenReturn(Optional.empty());
+        when(memberGuideService.attachment(organization, "en")).thenReturn(
+                new EmailAttachment("member-guide.pdf", "application/pdf", "JVBERi0="));
+        when(emailService.sendTemplateEmail(anyString(), anyString(), anyString(), any()))
+                .thenReturn(new EmailService.EmailDelivery(true, true,
+                        "The mail service refused the attachment(s), so the message went out without them"));
+
+        MessageTemplateService.DeliveryResult delivery = service.dispatch(
+                MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, organization, "en",
+                "Ahmed Rahman", "ahmed@example.com", null, null);
+
+        assertThat(delivery.isEmailSent()).isTrue();
+        assertThat(delivery.getNote()).contains("without them");
+        assertThat(delivery.getFailureReason()).isNull();
+    }
+
     @Test
     void rejectionMessageDoesNotCarryTheGuide() {
         when(templateRepository.findByOrganizationIdAndTemplateKeyAndLanguage(3L,
                 MessageTemplateDefinitions.JOIN_REQUEST_REJECTED, "en")).thenReturn(Optional.empty());
-        when(emailService.sendTemplateEmail(anyString(), anyString(), anyString(), any())).thenReturn(true);
+        when(emailService.sendTemplateEmail(anyString(), anyString(), anyString(), any())).thenReturn(EmailService.EmailDelivery.ok());
 
         service.dispatch(MessageTemplateDefinitions.JOIN_REQUEST_REJECTED, organization, "en",
                 "Ahmed Rahman", "ahmed@example.com", null, null);

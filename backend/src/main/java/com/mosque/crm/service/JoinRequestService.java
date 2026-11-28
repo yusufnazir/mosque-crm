@@ -450,7 +450,8 @@ public class JoinRequestService {
         if (delivery.isDelivered()) {
             channel = delivery.isWhatsappQueued() ? JoinRequest.MessageChannel.WHATSAPP : JoinRequest.MessageChannel.EMAIL;
             status = delivery.isWhatsappQueued() ? JoinRequest.MessageStatus.QUEUED : JoinRequest.MessageStatus.SENT;
-            error = null;
+            // A delivered message can still be incomplete (attachment refused); say so.
+            error = delivery.getNote();
         } else if (fallback == AccountActivationNotifier.Channel.WHATSAPP) {
             // The activation-link fallback queued its own WhatsApp message; it does not expose the
             // outbox row here, so the admin follows it up from WhatsApp → Queue.

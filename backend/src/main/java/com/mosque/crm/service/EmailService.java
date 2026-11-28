@@ -662,23 +662,42 @@ public class EmailService {
     }
 
     /**
+     * What happened to one outgoing email.
+     *
+     * @param sent              the mail service accepted the message
+     * @param attachmentsDropped it was accepted only after the attachments were removed, because the
+     *                           mail service refused the payload that carried them
+     * @param reason             why it was not sent (null when it was)
+     */
+    public record EmailDelivery(boolean sent, boolean attachmentsDropped, String reason) {
+
+        static EmailDelivery ok() {
+            return new EmailDelivery(true, false, null);
+        }
+
+        static EmailDelivery failed(String reason) {
+            return new EmailDelivery(false, false, reason);
+        }
+    }
+
+    /**
      * Sends an already-rendered HTML email, optionally with attachments.
      *
      * Attachment support depends on the configured mail service; when the service rejects a
      * payload that carries attachments, the email is retried once WITHOUT them so the message
-     * itself is never lost. The caller receives {@code true} when the email was accepted.
+     * itself is never lost — and the caller is told, so "sent, but without the guide" can be shown
+     * instead of silently pretending the attachment went out.
      *
      * @param toEmail    recipient address
      * @param subject    email subject
      * @param bodyHtml   HTML body
      * @param attachments optional attachments (Base64 encoded)
-     * @return {@code true} when the mail service accepted the message
      */
-    public boolean sendTemplateEmail(String toEmail, String subject, String bodyHtml,
+    public EmailDelivery sendTemplateEmail(String toEmail, String subject, String bodyHtml,
             List<EmailAttachment> attachments) {
         if (toEmail == null || toEmail.isBlank()) {
             log.warn("sendTemplateEmail: no email address provided.");
-            return false;
+            return EmailDelivery.failed("No email address on file");
         }
 
         String host = configurationService.getMailServerHost();
@@ -688,7 +707,7 @@ public class EmailService {
             log.info("Subject: {}", subject);
             log.info("Body:\n{}", bodyHtml);
             log.info("=====================================================");
-            return false;
+            return EmailDelivery.failed("No mail server is configured");
         }
 
         Map<String, Object> payload = new HashMap<>();
@@ -702,14 +721,21 @@ public class EmailService {
             payload.put("attachments", buildAttachmentPayload(attachments));
         }
 
-        boolean sent = postMail(host, payload);
-        if (!sent && hasAttachments) {
-            log.warn("Mail service rejected the message to {} with {} attachment(s); retrying without attachments",
-                    toEmail, attachments.size());
-            payload.remove("attachments");
-            sent = postMail(host, payload);
+        if (postMail(host, payload)) {
+            return EmailDelivery.ok();
         }
-        return sent;
+        if (!hasAttachments) {
+            return EmailDelivery.failed("The mail service did not accept the message");
+        }
+
+        log.warn("Mail service rejected the message to {} with {} attachment(s); retrying without attachments",
+                toEmail, attachments.size());
+        payload.remove("attachments");
+        if (postMail(host, payload)) {
+            return new EmailDelivery(true, true,
+                    "The mail service refused the attachment(s), so the message went out without them");
+        }
+        return EmailDelivery.failed("The mail service did not accept the message");
     }
 
     private List<Map<String, Object>> buildAttachmentPayload(List<EmailAttachment> attachments) {

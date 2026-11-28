@@ -95,6 +95,12 @@ so the confirmation toast can say straight away whether the applicant was actual
 Note that `SENT` means *accepted*, not *received*. Whether the recipient's phone got a WhatsApp
 message is shown by the delivery receipt — see [docs/WHATSAPP-CHANNELS.md](docs/WHATSAPP-CHANNELS.md).
 
+A message can also be delivered *incomplete*: the mail service may refuse a payload that carries the
+guide PDF, in which case the send is retried without it (so the message is never lost). That no longer
+happens silently — the caveat is stored in `message_error` and shown on the request as an amber warning
+("Sent without the attachment(s)…"), and the test send reports it too. If the guide PDF itself cannot
+be generated, the same warning appears and an error is logged.
+
 ## Test send
 
 The editor has a **Send test** button (requires `message_template.manage`). It sends the

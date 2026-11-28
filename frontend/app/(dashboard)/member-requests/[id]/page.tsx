@@ -294,7 +294,11 @@ export default function MemberRequestDetailPage() {
           )}
 
           {request.messageError && (
-            <p className="mt-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 break-words">
+            <p className={`mt-3 text-sm rounded-lg px-3 py-2 break-words ${
+              request.messageStatus === 'NOT_SENT'
+                ? 'text-red-700 bg-red-50 border border-red-200'
+                : 'text-amber-900 bg-amber-50 border border-amber-200'
+            }`}>
               {request.messageError}
             </p>
           )}
