@@ -72,17 +72,13 @@ public final class MessageTemplateDefinitions {
         return find(key).map(MessageTemplateDefinition::getPlaceholderCodes).orElseGet(ArrayList::new);
     }
 
+    /**
+     * Fallback sample values for placeholders that cannot be derived from the tenant's own
+     * data. Organization details and the activation link are filled in per tenant elsewhere
+     * (see the message template service), so they are deliberately not listed here.
+     */
     private static Map<String, String> buildSamples() {
         Map<String, String> samples = new LinkedHashMap<>();
-        samples.put("organization.name", "Masjid Al-Noor");
-        samples.put("organization.shortName", "Al-Noor");
-        samples.put("organization.address", "Palm Street 12");
-        samples.put("organization.city", "Paramaribo");
-        samples.put("organization.country", "Suriname");
-        samples.put("organization.postalCode", "1000");
-        samples.put("organization.phone", "+597 400 100");
-        samples.put("organization.email", "info@masjid-alnoor.org");
-        samples.put("organization.website", "https://masjid-alnoor.org");
         samples.put("app.name", "MemberFlow");
         samples.put("person.firstName", "Ahmed");
         samples.put("person.lastName", "Rahman");
@@ -90,7 +86,6 @@ public final class MessageTemplateDefinitions {
         samples.put("person.email", "ahmed@example.com");
         samples.put("person.phone", "+597 700 2000");
         samples.put("request.submittedAt", "24 Nov 2026");
-        samples.put("activation.url", "https://masjid-alnoor.org/reset-password?token=1f4c9b7a-sample");
         samples.put("rejection.reason", "The 2026 membership fee is still outstanding.");
         return samples;
     }
@@ -105,6 +100,7 @@ public final class MessageTemplateDefinitions {
     private static MessageTemplateDefinition approvedDefinition() {
         List<String> placeholders = new ArrayList<>(COMMON_PLACEHOLDERS);
         placeholders.add("activation.url");
+        placeholders.add("member.guide.url");
 
         Map<String, String> subjects = new LinkedHashMap<>();
         subjects.put(LANGUAGE_EN, "{{organization.name}} - Your membership request was approved");
@@ -121,6 +117,11 @@ public final class MessageTemplateDefinitions {
               + "\n"
               + "The link is valid for 72 hours. If it has expired, ask us for a new one.\n"
               + "\n"
+              + "In the attachment you will find our member guide: how to sign in, how to reset your\n"
+              + "password, how to register your own business in the directory, and where to find\n"
+              + "everything else. You can download it again here:\n"
+              + "{{member.guide.url}}\n"
+              + "\n"
               + "Kind regards,\n"
               + "{{organization.name}}\n"
               + "{{organization.website}}");
@@ -134,6 +135,11 @@ public final class MessageTemplateDefinitions {
               + "\n"
               + "De link is 72 uur geldig. Is de link verlopen? Vraag ons dan om een nieuwe.\n"
               + "\n"
+              + "In de bijlage vindt u onze ledenhandleiding: inloggen, uw wachtwoord herstellen, uw\n"
+              + "eigen bedrijf registreren in de gids, en waar u al het andere vindt. U kunt de\n"
+              + "handleiding hier opnieuw downloaden:\n"
+              + "{{member.guide.url}}\n"
+              + "\n"
               + "Met vriendelijke groet,\n"
               + "{{organization.name}}\n"
               + "{{organization.website}}");
@@ -141,10 +147,12 @@ public final class MessageTemplateDefinitions {
         Map<String, String> whatsappBodies = new LinkedHashMap<>();
         whatsappBodies.put(LANGUAGE_EN,
                 "Hi {{person.firstName}}, {{organization.name}} approved your membership request. "
-              + "Activate your account here: {{activation.url}} (valid for 72 hours).");
+              + "Activate your account here: {{activation.url}} (valid for 72 hours). "
+              + "Member guide: {{member.guide.url}}");
         whatsappBodies.put(LANGUAGE_NL,
                 "Hallo {{person.firstName}}, {{organization.name}} heeft uw lidmaatschapsaanvraag goedgekeurd. "
-              + "Activeer uw account via: {{activation.url}} (72 uur geldig).");
+              + "Activeer uw account via: {{activation.url}} (72 uur geldig). "
+              + "Ledenhandleiding: {{member.guide.url}}");
 
         return new MessageTemplateDefinition(
                 JOIN_REQUEST_APPROVED,

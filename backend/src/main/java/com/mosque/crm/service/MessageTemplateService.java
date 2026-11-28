@@ -67,6 +67,7 @@ public class MessageTemplateService {
     private final ConfigurationService configurationService;
     private final EmailService emailService;
     private final TermsDocumentService termsDocumentService;
+    private final MemberGuideService memberGuideService;
     private final WhatsAppOutboundService whatsAppOutboundService;
     private final WhatsAppChannelService whatsAppChannelService;
     private final WahaSettingsService wahaSettingsService;
@@ -78,6 +79,7 @@ public class MessageTemplateService {
                                   ConfigurationService configurationService,
                                   EmailService emailService,
                                   TermsDocumentService termsDocumentService,
+                                  MemberGuideService memberGuideService,
                                   WhatsAppOutboundService whatsAppOutboundService,
                                   WhatsAppChannelService whatsAppChannelService,
                                   WahaSettingsService wahaSettingsService) {
@@ -88,6 +90,7 @@ public class MessageTemplateService {
         this.configurationService = configurationService;
         this.emailService = emailService;
         this.termsDocumentService = termsDocumentService;
+        this.memberGuideService = memberGuideService;
         this.whatsAppOutboundService = whatsAppOutboundService;
         this.whatsAppChannelService = whatsAppChannelService;
         this.wahaSettingsService = wahaSettingsService;
@@ -126,13 +129,52 @@ public class MessageTemplateService {
         return toDTO(definition, lang, override, organization);
     }
 
+    @Transactional(readOnly = true)
     public List<MessageTemplatePlaceholderDTO> placeholders(String templateKey) {
+        Long organizationId = TenantContext.getCurrentOrganizationId();
+        Organization organization = organizationId == null ? null : getOrganization(organizationId);
+        return placeholders(templateKey, organization);
+    }
+
+    private List<MessageTemplatePlaceholderDTO> placeholders(String templateKey, Organization organization) {
         MessageTemplateDefinition definition = requireDefinition(templateKey);
+        Map<String, String> samples = buildSampleValues(organization);
         List<MessageTemplatePlaceholderDTO> items = new ArrayList<>();
         for (String code : definition.getPlaceholderCodes()) {
-            items.add(new MessageTemplatePlaceholderDTO(code, MessageTemplateDefinitions.sampleValue(code)));
+            String value = samples.get(code);
+            items.add(new MessageTemplatePlaceholderDTO(
+                    code, value != null ? value : MessageTemplateDefinitions.sampleValue(code)));
         }
         return items;
+    }
+
+    /**
+     * Sample values for the editor, the preview and the test send: the tenant's own
+     * organization details plus a realistic (but unusable) activation link for that tenant.
+     */
+    private Map<String, String> buildSampleValues(Organization organization) {
+        Map<String, String> values = buildVariables(organization);
+        values.put("activation.url", sampleActivationUrl(organization));
+        values.put("member.guide.url", memberGuideService.publicUrl(organization, MemberGuideService.LANGUAGE_EN));
+        return values;
+    }
+
+    /**
+     * The link a real applicant would receive for this tenant, with a harmless placeholder
+     * token, so previews and test messages never show a link that could actually be used.
+     */
+    private String sampleActivationUrl(Organization organization) {
+        String path = "/reset-password?token=preview-sample";
+        String handle = organization == null ? "" : safe(organization.getHandle());
+        if (handle.isEmpty()) {
+            String base = safe(configurationService.getAppBaseUrl());
+            while (base.endsWith("/")) {
+                base = base.substring(0, base.length() - 1);
+            }
+            return base + path;
+        }
+        return configurationService.getFrontendProtocol() + "://" + handle + "."
+                + configurationService.getFrontendBaseDomain() + path;
     }
 
     public List<String> supportedLanguages() {
@@ -231,7 +273,7 @@ public class MessageTemplateService {
             body = definition.defaultBody(channel, language);
         }
 
-        Map<String, String> values = buildVariables(organization);
+        Map<String, String> values = buildSampleValues(organization);
         for (String code : definition.getPlaceholderCodes()) {
             values.putIfAbsent(code, MessageTemplateDefinitions.sampleValue(code));
         }
@@ -364,9 +406,10 @@ public class MessageTemplateService {
             String body = render(template.getBody(), values, false).trim();
 
             if (OrganizationMessageTemplate.CHANNEL_WHATSAPP.equals(template.getChannel())) {
-                EmailAttachment attachment = template.isAttachTerms()
-                        ? termsAttachment(organization, language)
-                        : null;
+                EmailAttachment attachment = memberGuideFor(templateKey, organization, language);
+                if (attachment == null && template.isAttachTerms()) {
+                    attachment = termsAttachment(organization, language);
+                }
                 result.setWhatsappQueued(queueWhatsApp(organization, toPhone, body, attachment));
                 if (!result.isWhatsappQueued()) {
                     log.info("WhatsApp delivery of '{}' to {} was not possible (no usable phone number or queue rejected it)",
@@ -388,6 +431,10 @@ public class MessageTemplateService {
             String html = wrapHtml(organization, convertToHtml(body), termsHtml, language);
 
             List<EmailAttachment> attachments = new ArrayList<>();
+            EmailAttachment guideFile = memberGuideFor(templateKey, organization, language);
+            if (guideFile != null) {
+                attachments.add(guideFile);
+            }
             EmailAttachment termsFile = terms != null ? termsAttachment(organization, language) : null;
             if (termsFile != null) {
                 attachments.add(termsFile);
@@ -432,7 +479,7 @@ public class MessageTemplateService {
         MessageTemplateTestResultDTO result = new MessageTemplateTestResultDTO();
         result.setChannel(channel);
 
-        Map<String, String> values = buildVariables(organization);
+        Map<String, String> values = buildSampleValues(organization);
         for (String code : definition.getPlaceholderCodes()) {
             values.putIfAbsent(code, MessageTemplateDefinitions.sampleValue(code));
         }
@@ -762,6 +809,18 @@ public class MessageTemplateService {
     }
 
     /**
+     * The member guide is attached to the "membership approved" message: a new member receives
+     * the activation link and the guide that explains what their account can do. Returns
+     * {@code null} for every other template (or when PDF generation failed).
+     */
+    private EmailAttachment memberGuideFor(String templateKey, Organization organization, String language) {
+        if (!MessageTemplateDefinitions.JOIN_REQUEST_APPROVED.equals(templateKey)) {
+            return null;
+        }
+        return memberGuideService.attachment(organization, language);
+    }
+
+    /**
      * The active membership terms rendered to PDF, ready to attach to an email or a WhatsApp
      * document. Returns {@code null} when there is no active version (or PDF generation failed).
      */
@@ -820,7 +879,7 @@ public class MessageTemplateService {
         dto.setDefaultSubject(definition.defaultSubject(language));
         dto.setDefaultBody(definition.defaultBody(channel, language));
         dto.setSupportsTermsAttachment(definition.isSupportsTermsAttachment());
-        dto.setPlaceholders(placeholders(definition.getKey()));
+        dto.setPlaceholders(placeholders(definition.getKey(), organization));
 
         if (override == null) {
             dto.setChannel(definition.getDefaultChannel());

@@ -61,6 +61,7 @@ public class JoinRequestService {
     private final MessageLanguageService messageLanguageService;
     private final UserContactService userContacts;
     private final MessageTemplateService messageTemplateService;
+    private final MemberGuideService memberGuideService;
 
     public JoinRequestService(
             JoinRequestRepository joinRequestRepository,
@@ -77,7 +78,8 @@ public class JoinRequestService {
             AccountActivationNotifier accountActivationNotifier,
             MessageLanguageService messageLanguageService,
             UserContactService userContacts,
-            MessageTemplateService messageTemplateService) {
+            MessageTemplateService messageTemplateService,
+            MemberGuideService memberGuideService) {
         this.joinRequestRepository = joinRequestRepository;
         this.organizationRepository = organizationRepository;
         this.personRepository = personRepository;
@@ -93,6 +95,7 @@ public class JoinRequestService {
         this.messageLanguageService = messageLanguageService;
         this.userContacts = userContacts;
         this.messageTemplateService = messageTemplateService;
+        this.memberGuideService = memberGuideService;
     }
 
     /**
@@ -332,7 +335,7 @@ public class JoinRequestService {
                 displayName.isEmpty() ? "applicant" : displayName,
                 normalizeEmail(request.getEmail()),
                 request.getPhone(),
-                buildMessageVariables(request, activationUrl, null));
+                buildMessageVariables(request, org, language, activationUrl, null));
 
         // Nothing went out (no email, email failed, or WhatsApp could not be queued):
         // fall back to the activation-link notifier so the member still hears about the account.
@@ -430,14 +433,15 @@ public class JoinRequestService {
                     .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
             String displayName = ((request.getFirstName() == null ? "" : request.getFirstName().trim()) + " "
                     + (request.getLastName() == null ? "" : request.getLastName().trim())).trim();
+            String language = messageLanguageService.organizationLanguage(org.getId());
             MessageTemplateService.DeliveryResult delivery = messageTemplateService.dispatch(
                     MessageTemplateDefinitions.JOIN_REQUEST_REJECTED,
                     org,
-                    messageLanguageService.organizationLanguage(org.getId()),
+                    language,
                     displayName.isEmpty() ? "applicant" : displayName,
                     normalizeEmail(request.getEmail()),
                     request.getPhone(),
-                    buildMessageVariables(request, null, rejectionReason));
+                    buildMessageVariables(request, org, language, null, rejectionReason));
             if (!delivery.isDelivered()) {
                 log.info("Rejection decision for join request {} could not be delivered to the applicant", request.getId());
             }
@@ -576,7 +580,8 @@ public class JoinRequestService {
     /**
      * Placeholder values available to the "membership request" message templates.
      */
-    private Map<String, String> buildMessageVariables(JoinRequest request, String activationUrl, String rejectionReason) {
+    private Map<String, String> buildMessageVariables(JoinRequest request, Organization organization,
+                                                      String language, String activationUrl, String rejectionReason) {
         Map<String, String> variables = new LinkedHashMap<>();
         String firstName = request.getFirstName() == null ? "" : request.getFirstName().trim();
         String lastName = request.getLastName() == null ? "" : request.getLastName().trim();
@@ -590,6 +595,9 @@ public class JoinRequestService {
                 : request.getSubmittedAt().format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)));
         if (activationUrl != null) {
             variables.put("activation.url", activationUrl);
+        }
+        if (organization != null) {
+            variables.put("member.guide.url", memberGuideService.publicUrl(organization, language));
         }
         variables.put("rejection.reason", rejectionReason == null ? "" : rejectionReason.trim());
         return variables;

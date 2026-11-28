@@ -69,6 +69,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.PUT, "/general-events/public/**").permitAll()
                 // Public country reference list for registration form
                 .requestMatchers("/countries/**").permitAll()
+                // Public member guide PDF (linked from welcome messages, no personal data)
+                .requestMatchers(HttpMethod.GET, "/public/manuals/**").permitAll()
                 // Public business category vocabulary for directory forms/filters
                 .requestMatchers(HttpMethod.GET, "/business-categories", "/business-categories/**").permitAll()
                 // Read-only display configurations (APP_NAME, DATE_FORMAT) needed on the login page
