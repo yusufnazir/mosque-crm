@@ -54,6 +54,7 @@ public class AccountActivationNotifier {
     private final ConfigurationService configurationService;
     private final MessageLanguageService messageLanguageService;
     private final MemberGuideService memberGuideService;
+    private final MessageTemplateService messageTemplateService;
 
     public AccountActivationNotifier(WhatsAppOutboundService outboundService,
                                      WahaClient wahaClient,
@@ -63,7 +64,8 @@ public class AccountActivationNotifier {
                                      EmailService emailService,
                                      ConfigurationService configurationService,
                                      MessageLanguageService messageLanguageService,
-                                     MemberGuideService memberGuideService) {
+                                     MemberGuideService memberGuideService,
+                                     MessageTemplateService messageTemplateService) {
         this.outboundService = outboundService;
         this.wahaClient = wahaClient;
         this.wahaSettings = wahaSettings;
@@ -73,6 +75,7 @@ public class AccountActivationNotifier {
         this.configurationService = configurationService;
         this.messageLanguageService = messageLanguageService;
         this.memberGuideService = memberGuideService;
+        this.messageTemplateService = messageTemplateService;
     }
 
     public Channel deliverWelcome(Person person, User user, String setupToken, String rawPhone) {
@@ -101,6 +104,21 @@ public class AccountActivationNotifier {
      */
     public Channel deliver(String personName, String rawPhone, String username,
                            String activationUrl, boolean emailAttempted, String language, Long organizationId) {
+        return deliver(personName, rawPhone, username, activationUrl, emailAttempted, language, organizationId,
+                null);
+    }
+
+    /**
+     * Same as the seven-argument variant, but the document that travels with the link is taken
+     * from the given message template — so a member who never receives the approval email still
+     * gets the guide and, when the tenant selected them, the membership terms.
+     *
+     * @param documentTemplateKey template whose attachment(s) should be delivered, or {@code null}
+     *                            for the member guide only
+     */
+    public Channel deliver(String personName, String rawPhone, String username,
+                           String activationUrl, boolean emailAttempted, String language, Long organizationId,
+                           String documentTemplateKey) {
         if (emailAttempted) {
             return Channel.EMAIL;
         }
@@ -132,10 +150,14 @@ public class AccountActivationNotifier {
         try {
             Organization organization = organizationId == null ? null
                     : organizationRepository.findById(organizationId).orElse(null);
-            // A member without email never sees the approval email, so the guide travels with
-            // this WhatsApp document — in the same language as the message itself.
+            // A member without email never sees the approval email, so the document(s) travel with
+            // this WhatsApp message — in the same language as the message itself.
             EmailAttachment guide = organization == null ? null
-                    : memberGuideService.attachment(organization, language);
+                    : documentTemplateKey == null
+                            ? memberGuideService.attachment(organization, language)
+                            : messageTemplateService.whatsAppDocumentFor(documentTemplateKey, organization, language);
+            boolean withTerms = guide != null
+                    && !guide.getFilename().equals(memberGuideService.filename(language));
             String organizationName = organization == null || organization.getName() == null
                     ? ""
                     : organization.getName();
@@ -146,7 +168,8 @@ public class AccountActivationNotifier {
             request.setChannelId(channel.getId());
             request.setProfile(WhatsAppOutboundMessage.Profile.CONVERSATION);
             request.setDefaultCountryCode(wahaSettings.effective().getDefaultCountryCode());
-            request.setTemplate(buildMessage(organizationName, username, activationUrl, language, guide != null));
+            request.setTemplate(buildMessage(organizationName, username, activationUrl, language,
+                    guide != null, withTerms));
             if (guide != null) {
                 request.setMediaFilename(guide.getFilename());
                 request.setMediaMimetype(guide.getContentType());
@@ -206,7 +229,7 @@ public class AccountActivationNotifier {
     }
 
     private String buildMessage(String organizationName, String username, String activationUrl,
-                                String language, boolean withGuide) {
+                                String language, boolean withGuide, boolean withTerms) {
         StringBuilder message = new StringBuilder();
         boolean dutch = "nl".equals(language);
         message.append(dutch ? "Hallo,\n\n" : "Hello,\n\n");
@@ -225,9 +248,15 @@ public class AccountActivationNotifier {
             message.append(dutch ? "Uw gebruikersnaam: " : "Your username: ").append(username);
         }
         if (withGuide) {
-            message.append(dutch
-                    ? "\n\nIn de bijlage vindt u de ledenhandleiding."
-                    : "\n\nThe member guide is attached.");
+            if (withTerms) {
+                message.append(dutch
+                        ? "\n\nIn de bijlage vindt u de ledenhandleiding en de lidmaatschapsvoorwaarden."
+                        : "\n\nThe member guide and the membership terms are attached.");
+            } else {
+                message.append(dutch
+                        ? "\n\nIn de bijlage vindt u de ledenhandleiding."
+                        : "\n\nThe member guide is attached.");
+            }
         }
         return message.toString();
     }

@@ -68,6 +68,7 @@ public class MessageTemplateService {
     private final EmailService emailService;
     private final TermsDocumentService termsDocumentService;
     private final MemberGuideService memberGuideService;
+    private final PdfMergeService pdfMergeService;
     private final WhatsAppOutboundService whatsAppOutboundService;
     private final WhatsAppChannelService whatsAppChannelService;
     private final WahaSettingsService wahaSettingsService;
@@ -80,6 +81,7 @@ public class MessageTemplateService {
                                   EmailService emailService,
                                   TermsDocumentService termsDocumentService,
                                   MemberGuideService memberGuideService,
+                                  PdfMergeService pdfMergeService,
                                   WhatsAppOutboundService whatsAppOutboundService,
                                   WhatsAppChannelService whatsAppChannelService,
                                   WahaSettingsService wahaSettingsService) {
@@ -91,6 +93,7 @@ public class MessageTemplateService {
         this.emailService = emailService;
         this.termsDocumentService = termsDocumentService;
         this.memberGuideService = memberGuideService;
+        this.pdfMergeService = pdfMergeService;
         this.whatsAppOutboundService = whatsAppOutboundService;
         this.whatsAppChannelService = whatsAppChannelService;
         this.wahaSettingsService = wahaSettingsService;
@@ -290,12 +293,27 @@ public class MessageTemplateService {
             boolean showTerms = dto != null && dto.isAttachTerms();
             result.setHtml(buildEmailHtml(organization, result.getBody(), showTerms, language));
         } else {
-            if (dto != null && dto.isAttachTerms()) {
-                EmailAttachment attachment = termsAttachment(organization, language);
-                boolean dutch = "nl".equals(language);
-                result.setBody(result.getBody() + "\n\n" + (attachment != null
-                        ? (dutch ? "Bijlage: " : "Attachment: ") + attachment.getFilename()
-                        : (dutch ? "Geen actieve voorwaarden gevonden." : "No active terms found.")));
+            boolean dutch = "nl".equals(language);
+            // WhatsApp sends one document: the guide, the terms, or both merged into one file.
+            String guideFilename = memberGuideFilenameFor(templateKey, language);
+            MembershipTermsVersion previewTerms = dto != null && dto.isAttachTerms()
+                    ? currentTerms(organization.getId())
+                    : null;
+            String attachmentName;
+            if (guideFilename != null && previewTerms != null) {
+                attachmentName = mergedDocumentFilename(language);
+            } else if (guideFilename != null) {
+                attachmentName = guideFilename;
+            } else if (previewTerms != null) {
+                attachmentName = termsFilename(language, previewTerms);
+            } else {
+                attachmentName = null;
+            }
+            if (attachmentName != null) {
+                result.setBody(result.getBody() + "\n\n" + (dutch ? "Bijlage: " : "Attachment: ") + attachmentName);
+            } else if (dto != null && dto.isAttachTerms()) {
+                result.setBody(result.getBody() + "\n\n"
+                        + (dutch ? "Geen actieve voorwaarden gevonden." : "No active terms found."));
             }
         }
         return result;
@@ -406,11 +424,10 @@ public class MessageTemplateService {
             String body = render(template.getBody(), values, false).trim();
 
             if (OrganizationMessageTemplate.CHANNEL_WHATSAPP.equals(template.getChannel())) {
-                EmailAttachment attachment = memberGuideFor(templateKey, organization, language);
-                if (attachment == null && template.isAttachTerms()) {
-                    attachment = termsAttachment(organization, language);
-                }
-                result.setWhatsappQueued(queueWhatsApp(organization, toPhone, body, attachment));
+                List<EmailAttachment> documents = attachmentsFor(templateKey, organization, language,
+                        template.isAttachTerms());
+                result.setWhatsappQueued(queueWhatsApp(organization, toPhone, body,
+                        whatsAppDocument(documents, language)));
                 if (!result.isWhatsappQueued()) {
                     log.info("WhatsApp delivery of '{}' to {} was not possible (no usable phone number or queue rejected it)",
                             templateKey, recipientName);
@@ -430,15 +447,8 @@ public class MessageTemplateService {
             String subject = render(template.getSubject(), values, false).trim();
             String html = wrapHtml(organization, convertToHtml(body), termsHtml, language);
 
-            List<EmailAttachment> attachments = new ArrayList<>();
-            EmailAttachment guideFile = memberGuideFor(templateKey, organization, language);
-            if (guideFile != null) {
-                attachments.add(guideFile);
-            }
-            EmailAttachment termsFile = terms != null ? termsAttachment(organization, language) : null;
-            if (termsFile != null) {
-                attachments.add(termsFile);
-            }
+            List<EmailAttachment> attachments = attachmentsFor(templateKey, organization, language,
+                    template.isAttachTerms());
 
             result.setEmailSent(emailService.sendTemplateEmail(toEmail, subject, html, attachments));
             if (!result.isEmailSent()) {
@@ -499,18 +509,25 @@ public class MessageTemplateService {
         if (OrganizationMessageTemplate.CHANNEL_WHATSAPP.equals(channel)) {
             boolean attachRequested = request != null && request.isAttachTerms()
                     && definition.isSupportsTermsAttachment();
-            EmailAttachment attachment = attachRequested ? termsAttachment(organization, language) : null;
+            // A test send must show exactly what a real approval delivers: the guide, plus the
+            // terms when they are selected — merged into the one document WhatsApp can carry.
+            List<EmailAttachment> documents = attachmentsFor(templateKey, organization, language, attachRequested);
+            EmailAttachment attachment = whatsAppDocument(documents, language);
+            boolean guideAttached = !documents.isEmpty()
+                    && MessageTemplateDefinitions.JOIN_REQUEST_APPROVED.equals(templateKey);
+            boolean termsAttached = documents.size() > (guideAttached ? 1 : 0);
             MembershipTermsVersion activeTerms = attachRequested ? currentTerms(organization.getId()) : null;
-            boolean termsLanguageMissing = activeTerms != null && termsLanguageMissing(activeTerms, language);
-            return sendWhatsAppTest(request, renderedBody, attachRequested, attachment,
-                    termsLanguageMissing, result, dutch);
+            boolean termsLanguageMissing = termsAttached && activeTerms != null
+                    && termsLanguageMissing(activeTerms, language);
+            String note = whatsAppAttachmentNote(dutch, guideAttached, termsAttached, attachRequested,
+                    termsLanguageMissing);
+            return sendWhatsAppTest(request, renderedBody, attachment, note, result, dutch);
         }
         return sendEmailTest(request, organization, definition, language, renderedSubject, renderedBody, result, dutch);
     }
 
     private MessageTemplateTestResultDTO sendWhatsAppTest(MessageTemplateTestRequestDTO request, String renderedBody,
-                                                          boolean attachRequested, EmailAttachment attachment,
-                                                          boolean termsLanguageMissing,
+                                                          EmailAttachment attachment, String attachmentNote,
                                                           MessageTemplateTestResultDTO result, boolean dutch) {
         String rawPhone = request != null ? trimToNull(request.getToPhone()) : null;
         if (rawPhone == null) {
@@ -533,22 +550,7 @@ public class MessageTemplateService {
 
         String body = (dutch ? "Testbericht - er is geen actie nodig.\n\n" : "Test message - no action required.\n\n")
                 + renderedBody;
-        boolean termsIncluded = attachment != null;
-        String termsNote = "";
-        if (termsIncluded) {
-            termsNote = dutch
-                    ? " De lidmaatschapsvoorwaarden zijn als document bijgevoegd."
-                    : " The membership terms are attached as a document.";
-            if (termsLanguageMissing) {
-                termsNote += dutch
-                        ? " Deze versie heeft geen Nederlandse vertaling; de Engelse tekst is gebruikt."
-                        : " This version has no translation for the selected language, so the default text was used.";
-            }
-        } else if (attachRequested) {
-            termsNote = dutch
-                    ? " Er is geen actieve versie van de voorwaarden gevonden, dus er is geen document bijgevoegd."
-                    : " No active membership terms version was found, so no document was attached.";
-        }
+        String termsNote = attachmentNote == null ? "" : attachmentNote;
         try {
             WhatsAppEnqueueResultDTO enqueued = enqueueWhatsApp(phone, body, attachment);
             if (enqueued.getQueued() > 0) {
@@ -604,11 +606,9 @@ public class MessageTemplateService {
                 ? convertToHtml(membershipTermsService.renderContent(termsContent(terms, language), organization))
                 : null;
 
-        List<EmailAttachment> attachments = new ArrayList<>();
-        EmailAttachment termsFile = terms != null ? termsAttachment(organization, language) : null;
-        if (termsFile != null) {
-            attachments.add(termsFile);
-        }
+        List<EmailAttachment> attachments = attachmentsFor(definition.getKey(), organization, language, attachRequested);
+        boolean guideAttached = !attachments.isEmpty()
+                && MessageTemplateDefinitions.JOIN_REQUEST_APPROVED.equals(definition.getKey());
 
         String html = wrapHtml(organization, testBanner(language) + convertToHtml(renderedBody), termsHtml, language);
         boolean sent = emailService.sendTemplateEmail(toEmail, "[Test] " + renderedSubject, html, attachments);
@@ -626,7 +626,22 @@ public class MessageTemplateService {
         StringBuilder message = new StringBuilder(dutch
                 ? "Testbericht verzonden naar " + toEmail
                 : "Test message sent to " + toEmail);
-        if (terms != null) {
+        if (guideAttached) {
+            message.append(dutch
+                    ? " met de ledenhandleiding als bijlage"
+                    : " with the member guide attached");
+            if (terms != null) {
+                message.append(dutch
+                        ? " en de lidmaatschapsvoorwaarden (v" + terms.getVersionNumber() + ")"
+                        : " and the membership terms (v" + terms.getVersionNumber() + ")");
+            }
+            message.append(".");
+            if (terms != null && termsLanguageMissing(terms, language)) {
+                message.append(dutch
+                        ? " Deze versie heeft geen Nederlandse vertaling; de Engelse tekst is gebruikt."
+                        : " This version has no translation for the selected language, so the default text was used.");
+            }
+        } else if (terms != null) {
             message.append(dutch
                     ? " met de lidmaatschapsvoorwaarden (v" + terms.getVersionNumber() + ") als bijlage."
                     : " with the membership terms (v" + terms.getVersionNumber() + ") attached.");
@@ -820,6 +835,90 @@ public class MessageTemplateService {
         return memberGuideService.attachment(organization, language);
     }
 
+    /** The guide's file name for templates that carry it, without rendering the PDF. */
+    private String memberGuideFilenameFor(String templateKey, String language) {
+        return MessageTemplateDefinitions.JOIN_REQUEST_APPROVED.equals(templateKey)
+                ? memberGuideService.filename(language)
+                : null;
+    }
+
+    /** Every document a message should carry, in order: the member guide first, then the terms. */
+    private List<EmailAttachment> attachmentsFor(String templateKey, Organization organization, String language,
+                                                boolean attachTerms) {
+        List<EmailAttachment> attachments = new ArrayList<>();
+        EmailAttachment guide = memberGuideFor(templateKey, organization, language);
+        if (guide != null) {
+            attachments.add(guide);
+        }
+        if (attachTerms) {
+            EmailAttachment terms = termsAttachment(organization, language);
+            if (terms != null) {
+                attachments.add(terms);
+            }
+        }
+        return attachments;
+    }
+
+    /**
+     * The one document WhatsApp would carry for this template: the guide, the terms, or both
+     * merged. Public so the fallback in {@link AccountActivationNotifier} delivers exactly what
+     * the message itself would have carried, including the terms when the tenant selected them.
+     */
+    public EmailAttachment whatsAppDocumentFor(String templateKey, Organization organization, String language) {
+        ResolvedTemplate resolved = resolve(templateKey, organization.getId(), language);
+        return whatsAppDocument(attachmentsFor(templateKey, organization, language, resolved.isAttachTerms()),
+                language);
+    }
+
+    /**
+     * WhatsApp carries one document per message, so the guide and the terms are merged into a
+     * single PDF when a message has both. Email keeps them as separate attachments.
+     */
+    private EmailAttachment whatsAppDocument(List<EmailAttachment> documents, String language) {        if (documents.isEmpty()) {
+            return null;
+        }
+        if (documents.size() == 1) {
+            return documents.get(0);
+        }
+        return pdfMergeService.merge(mergedDocumentFilename(language), documents);
+    }
+
+    /** file name of the combined guide + terms document used on WhatsApp. */
+    private String mergedDocumentFilename(String language) {
+        return "nl".equalsIgnoreCase(language)
+                ? "ledenhandleiding-en-lidmaatschapsvoorwaarden.pdf"
+                : "member-guide-and-membership-terms.pdf";
+    }
+
+    /** One sentence for the test-send reply that says which document(s) were attached. */
+    private String whatsAppAttachmentNote(boolean dutch, boolean guideAttached, boolean termsAttached,
+                                          boolean termsRequested, boolean termsLanguageMissing) {
+        String note = "";
+        if (guideAttached && termsAttached) {
+            note = dutch
+                    ? " De ledenhandleiding en de lidmaatschapsvoorwaarden zijn als één document bijgevoegd."
+                    : " The member guide and the membership terms are attached as one document.";
+        } else if (guideAttached) {
+            note = dutch
+                    ? " De ledenhandleiding is als document bijgevoegd."
+                    : " The member guide is attached as a document.";
+        } else if (termsAttached) {
+            note = dutch
+                    ? " De lidmaatschapsvoorwaarden zijn als document bijgevoegd."
+                    : " The membership terms are attached as a document.";
+        } else if (termsRequested) {
+            return dutch
+                    ? " Er is geen actieve versie van de voorwaarden gevonden, dus er is geen document bijgevoegd."
+                    : " No active membership terms version was found, so no document was attached.";
+        }
+        if (termsAttached && termsLanguageMissing) {
+            note += dutch
+                    ? " Deze versie heeft geen Nederlandse vertaling; de Engelse tekst is gebruikt."
+                    : " This version has no translation for the selected language, so the default text was used.";
+        }
+        return note;
+    }
+
     /**
      * The active membership terms rendered to PDF, ready to attach to an email or a WhatsApp
      * document. Returns {@code null} when there is no active version (or PDF generation failed).
@@ -834,12 +933,17 @@ public class MessageTemplateService {
         if (pdf == null) {
             return null;
         }
-        String filename = ("nl".equalsIgnoreCase(language) ? "lidmaatschapsvoorwaarden" : "membership-terms")
-                + "-v" + terms.getVersionNumber() + ".pdf";
+        String filename = termsFilename(language, terms);
         return new EmailAttachment(
                 filename,
                 "application/pdf",
                 Base64.getEncoder().encodeToString(pdf));
+    }
+
+    /** file name of the rendered membership terms, e.g. {@code lidmaatschapsvoorwaarden-v2.pdf}. */
+    private String termsFilename(String language, MembershipTermsVersion terms) {
+        return ("nl".equalsIgnoreCase(language) ? "lidmaatschapsvoorwaarden" : "membership-terms")
+                + "-v" + terms.getVersionNumber() + ".pdf";
     }
 
     /** The terms title in the requested language (falls back to the default title). */

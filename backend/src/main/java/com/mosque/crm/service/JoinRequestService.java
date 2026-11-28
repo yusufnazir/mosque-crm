@@ -345,7 +345,8 @@ public class JoinRequestService {
                     request.getPhone(),
                     loginIdentifier,
                     activationUrl,
-                    false, language, org.getId());
+                    false, language, org.getId(),
+                    MessageTemplateDefinitions.JOIN_REQUEST_APPROVED);
         }
 
         JoinRequestDTO dto = toDTO(request);

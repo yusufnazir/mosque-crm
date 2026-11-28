@@ -55,6 +55,7 @@ class AccountActivationNotifierTest {
     @Mock private ConfigurationService configuration;
     @Mock private MessageLanguageService languages;
     @Mock private MemberGuideService memberGuideService;
+    @Mock private MessageTemplateService messageTemplateService;
     @Spy @InjectMocks private AccountActivationNotifier notifier;
 
     @ParameterizedTest
@@ -158,6 +159,7 @@ class AccountActivationNotifierTest {
         when(organizationRepository.findById(3L)).thenReturn(Optional.of(organization));
         when(memberGuideService.attachment(organization, "nl")).thenReturn(
                 new EmailAttachment("ledenhandleiding.pdf", "application/pdf", "JVBERi0="));
+        when(memberGuideService.filename("nl")).thenReturn("ledenhandleiding.pdf");
         when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
 
         assertThat(notifier.deliver("Name", "+5978542222", "member", "https://example.invalid/token",
@@ -169,5 +171,41 @@ class AccountActivationNotifierTest {
         assertThat(request.getValue().getMediaMimetype()).isEqualTo("application/pdf");
         assertThat(request.getValue().getMediaBase64()).isEqualTo("JVBERi0=");
         assertThat(request.getValue().getTemplate()).contains("In de bijlage vindt u de ledenhandleiding");
+    }
+
+    /**
+     * When the tenant selected the membership terms, the fallback must carry the same combined
+     * document the approval message would have delivered.
+     */
+    @Test
+    void fallbackCarriesGuideAndTermsWhenTheTemplateSelectsThem() {
+        Organization organization = new Organization("Example");
+        WhatsAppEnqueueResultDTO result = new WhatsAppEnqueueResultDTO();
+        result.setQueued(1);
+        WhatsAppChannel channel = new WhatsAppChannel();
+        channel.setId(5L);
+        channel.setLabel("Members");
+        channel.setWahaSession("members");
+        when(wahaSettings.effective()).thenReturn(new WahaProperties());
+        when(wahaClient.isConfigured()).thenReturn(true);
+        when(channelService.requireChannel(isNull(), anyString())).thenReturn(channel);
+        when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
+        when(organizationRepository.findById(3L)).thenReturn(Optional.of(organization));
+        when(messageTemplateService.whatsAppDocumentFor(
+                MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, organization, "nl")).thenReturn(
+                new EmailAttachment("ledenhandleiding-en-lidmaatschapsvoorwaarden.pdf", "application/pdf", "JVBERi0="));
+        when(memberGuideService.filename("nl")).thenReturn("ledenhandleiding.pdf");
+        when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
+
+        assertThat(notifier.deliver("Name", "+5978542222", "member", "https://example.invalid/token",
+                false, "nl", 3L, MessageTemplateDefinitions.JOIN_REQUEST_APPROVED))
+                .isEqualTo(AccountActivationNotifier.Channel.WHATSAPP);
+
+        ArgumentCaptor<WhatsAppEnqueueRequest> request = ArgumentCaptor.forClass(WhatsAppEnqueueRequest.class);
+        verify(outboundService).enqueue(request.capture(), isNull());
+        assertThat(request.getValue().getMediaFilename())
+                .isEqualTo("ledenhandleiding-en-lidmaatschapsvoorwaarden.pdf");
+        assertThat(request.getValue().getTemplate()).contains(
+                "In de bijlage vindt u de ledenhandleiding en de lidmaatschapsvoorwaarden");
     }
 }

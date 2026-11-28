@@ -20,7 +20,13 @@ runtime by `MemberGuideService`.
 - **Who gets it:** every applicant whose membership request an admin approves. The PDF is
   attached to the `join_request.approved` message (email **and** WhatsApp), next to the
   activation link. When the email cannot be used (no address, mail service down, template
-  disabled), the WhatsApp fallback in `AccountActivationNotifier` sends the same document.
+  disabled), the WhatsApp fallback in `AccountActivationNotifier` sends the same document —
+  guide plus terms when the template selects them (`whatsAppDocumentFor`).
+- **Both documents when the terms are selected:** with `attachTerms` on, email carries the
+  guide and `membership-terms-vN.pdf` as two attachments; WhatsApp carries a single message, so
+  `PdfMergeService` merges both into `ledenhandleiding-en-lidmaatschapsvoorwaarden.pdf`
+  (EN: `member-guide-and-membership-terms.pdf`). The editor's **send test** and the WhatsApp
+  preview show that same document, so a test never hides an attachment a real message has.
 - **Language:** whichever language the message is composed in — the member's preferred
   language, else the organization language (`MessageLanguageService.resolve`). So a Dutch
   member gets `ledenhandleiding.pdf`, an English member `member-guide.pdf`, regardless of which
