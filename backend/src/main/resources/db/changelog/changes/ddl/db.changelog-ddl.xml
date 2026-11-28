@@ -198,6 +198,10 @@
     <!-- ======================== WHATSAPP DOCUMENTS ======================== -->
     <include file="db/changelog/changes/ddl/203-add-whatsapp-outbound-media.xml"/>
 
+    <!-- ======================== MESSAGE TRACEABILITY ======================== -->
+    <include file="db/changelog/changes/ddl/204-add-join-request-message-tracking.xml"/>
+    <include file="db/changelog/changes/ddl/205-add-whatsapp-outbound-ack.xml"/>
+
     <!-- ======================== FOREIGN KEYS (loaded LAST) ======================== -->
     <include file="db/changelog/changes/ddl/999-add-all-foreign-keys.xml"/>
 

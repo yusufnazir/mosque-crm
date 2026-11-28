@@ -26,6 +26,16 @@ public interface WhatsAppOutboundRepository extends JpaRepository<WhatsAppOutbou
 
     Page<WhatsAppOutboundMessage> findByDeletedAtIsNullOrderByCreatedAtDesc(Pageable pageable);
 
+    /** The outbox row a WAHA receipt belongs to (WAHA echoes the id sendText returned). */
+    Optional<WhatsAppOutboundMessage> findFirstByWaMessageIdAndDeletedAtIsNullOrderByIdDesc(String waMessageId);
+
+    Optional<WhatsAppOutboundMessage> findFirstByWaMessageIdAndChannelIdAndDeletedAtIsNullOrderByIdDesc(
+            String waMessageId, Long channelId);
+
+    /** Fallback when the send response carried no usable id: the latest send to that contact. */
+    Optional<WhatsAppOutboundMessage> findFirstByChannelIdAndRecipientPhoneAndStatusAndDeletedAtIsNullOrderByIdDesc(
+            Long channelId, String recipientPhone, String status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM WhatsAppOutboundMessage m WHERE m.id = :id AND m.deletedAt IS NULL "
             + "AND (:organizationId IS NULL OR m.organizationId = :organizationId)")

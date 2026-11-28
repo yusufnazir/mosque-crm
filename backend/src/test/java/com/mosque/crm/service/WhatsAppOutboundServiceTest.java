@@ -155,6 +155,47 @@ class WhatsAppOutboundServiceTest {
         verify(outboundRepository).findByCampaignIdAndDeletedAtIsNullOrderByCreatedAtAsc("campaign", page);
     }
 
+    @Test
+    void receiptIsStoredOnTheMatchingOutboxRow() {
+        WhatsAppOutboundMessage message = message(WhatsAppOutboundMessage.Status.SENT);
+        when(outboundRepository.findFirstByWaMessageIdAndChannelIdAndDeletedAtIsNullOrderByIdDesc("message-id", 7L))
+                .thenReturn(Optional.of(message));
+
+        assertThat(service.recordAck(7L, "message-id", "+5971234567", 3, "READ")).isTrue();
+
+        assertThat(message.getAck()).isEqualTo(3);
+        assertThat(message.getAckName()).isEqualTo("READ");
+        assertThat(message.getAckedAt()).isNotNull();
+        verify(outboundRepository).save(message);
+    }
+
+    @Test
+    void olderReceiptNeverDowngradesAReadReceipt() {
+        WhatsAppOutboundMessage message = message(WhatsAppOutboundMessage.Status.SENT);
+        message.setAck(WhatsAppOutboundMessage.Ack.READ);
+        when(outboundRepository.findFirstByWaMessageIdAndChannelIdAndDeletedAtIsNullOrderByIdDesc("message-id", 7L))
+                .thenReturn(Optional.of(message));
+
+        assertThat(service.recordAck(7L, "message-id", "+5971234567",
+                WhatsAppOutboundMessage.Ack.DEVICE, "DEVICE")).isTrue();
+
+        assertThat(message.getAck()).isEqualTo(WhatsAppOutboundMessage.Ack.READ);
+        assertThat(message.getAckName()).isNull();
+        verify(outboundRepository, never()).save(message);
+    }
+
+    @Test
+    void unknownMessageIdFallsBackToTheLatestSendForThatContact() {
+        WhatsAppOutboundMessage message = message(WhatsAppOutboundMessage.Status.SENT);
+        when(outboundRepository.findFirstByChannelIdAndRecipientPhoneAndStatusAndDeletedAtIsNullOrderByIdDesc(
+                7L, "+5971234567", WhatsAppOutboundMessage.Status.SENT)).thenReturn(Optional.of(message));
+
+        assertThat(service.recordAck(7L, null, "+5971234567", 1, null)).isTrue();
+
+        assertThat(message.getAck()).isEqualTo(WhatsAppOutboundMessage.Ack.SERVER);
+        assertThat(message.getAckName()).isEqualTo("SERVER");
+    }
+
     private WhatsAppOutboundMessage message(String status) {
         WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
         message.setId(42L);

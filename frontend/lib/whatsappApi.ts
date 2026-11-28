@@ -16,6 +16,10 @@ export interface WhatsAppMessageDTO {
   nextAttemptAt?: string;
   lastError?: string;
   waMessageId?: string;
+  /** Latest WhatsApp receipt: 0 pending, 1 server, 2 device, 3 read, -1 error. */
+  ack?: number | null;
+  ackName?: string | null;
+  ackedAt?: string | null;
   createdAt: string;
   sentAt?: string;
 }

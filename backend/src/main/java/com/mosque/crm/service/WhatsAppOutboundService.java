@@ -195,6 +195,9 @@ public class WhatsAppOutboundService {
 
             outboundRepository.save(message);
             result.incrementQueued();
+            if (result.getFirstQueuedMessageId() == null) {
+                result.setFirstQueuedMessageId(message.getId());
+            }
         }
 
         log.info("Queued WhatsApp campaign {} on channel '{}' ({}): {} queued, {} opt-out, {} invalid, {} no phone, {} duplicate",
@@ -359,6 +362,55 @@ public class WhatsAppOutboundService {
     @Transactional
     public int deferDue(LocalDateTime retryAt) {
         return outboundRepository.deferDue(LocalDateTime.now(), retryAt);
+    }
+
+    /**
+     * Records one WhatsApp delivery receipt ({@code message.ack}).
+     *
+     * {@link WhatsAppOutboundMessage.Status#SENT} only proves WAHA accepted the message; the
+     * receipt is what says whether the recipient's phone got it. WAHA sends one event per state
+     * change and events can arrive out of order, so a receipt never moves a row backwards.
+     *
+     * @param channelId      the number that sent the message (from the webhook's session)
+     * @param waMessageId    the id WAHA returned from the send, when the event carries it
+     * @param recipientPhone the chat the receipt refers to, used when the id is unknown
+     * @return {@code true} when the receipt matched an outbox row
+     */
+    @Transactional
+    public boolean recordAck(Long channelId, String waMessageId, String recipientPhone, int ack, String ackName) {
+        Optional<WhatsAppOutboundMessage> found = waMessageId == null || waMessageId.isBlank()
+                ? Optional.empty()
+                : channelId == null
+                        ? outboundRepository.findFirstByWaMessageIdAndDeletedAtIsNullOrderByIdDesc(waMessageId)
+                        : outboundRepository.findFirstByWaMessageIdAndChannelIdAndDeletedAtIsNullOrderByIdDesc(
+                                waMessageId, channelId);
+
+        if (found.isEmpty() && channelId != null && recipientPhone != null && !recipientPhone.isBlank()) {
+            // The send response carried no id (older rows) — the receipt still belongs to the most
+            // recent message that actually left for this contact on this number.
+            found = outboundRepository
+                    .findFirstByChannelIdAndRecipientPhoneAndStatusAndDeletedAtIsNullOrderByIdDesc(
+                            channelId, recipientPhone, WhatsAppOutboundMessage.Status.SENT);
+        }
+        if (found.isEmpty()) {
+            return false;
+        }
+
+        WhatsAppOutboundMessage message = found.get();
+        if (!WhatsAppOutboundMessage.Ack.isProgress(message.getAck(), ack)) {
+            log.debug("Ignoring older WhatsApp receipt {} for message {} (already {})",
+                    ack, message.getId(), message.getAck());
+            return true;
+        }
+        message.setAck(ack);
+        message.setAckName(ackName == null || ackName.isBlank()
+                ? WhatsAppOutboundMessage.Ack.nameOf(ack)
+                : ackName);
+        message.setAckedAt(LocalDateTime.now());
+        outboundRepository.save(message);
+        log.info("WhatsApp message {} to {} acknowledged: {}",
+                message.getId(), PhoneUtils.mask(message.getRecipientPhone()), message.getAckName());
+        return true;
     }
 
     /**
@@ -633,6 +685,9 @@ public class WhatsAppOutboundService {
         dto.setWaMessageId(message.getWaMessageId());
         dto.setCreatedAt(message.getCreatedAt());
         dto.setSentAt(message.getSentAt());
+        dto.setAck(message.getAck());
+        dto.setAckName(message.getAckName());
+        dto.setAckedAt(message.getAckedAt());
         return dto;
     }
 

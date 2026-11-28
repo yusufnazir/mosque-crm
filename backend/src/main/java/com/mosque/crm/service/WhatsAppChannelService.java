@@ -417,18 +417,23 @@ public class WhatsAppChannelService {
      * The body an operator has to PUT to {@code /api/sessions/{session}} on the WAHA host to make
      * this channel deliver its events to the application. Rendered from configuration only — the
      * application never pushes it by itself, because that restarts the session.
+     *
+     * The token travels as a plain header ({@code X-Webhook-Token}), which is what
+     * {@code WhatsAppController.webhook} checks. WAHA's {@code hmac} block only makes WAHA sign the
+     * body ({@code X-Webhook-Hmac}); this application does not verify that signature, so using it
+     * here would leave every event rejected with 403.
      */
     @Transactional(readOnly = true)
     public java.util.Map<String, Object> webhookConfig(Long id) {
         WhatsAppChannel channel = channelRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown WhatsApp channel."));
-        java.util.Map<String, Object> hmac = new java.util.LinkedHashMap<>();
-        hmac.put("key", expectedWebhookToken(channel));
+        java.util.Map<String, Object> headers = new java.util.LinkedHashMap<>();
+        headers.put(WahaClient.Header.WEBHOOK_TOKEN, expectedWebhookToken(channel));
 
         java.util.Map<String, Object> webhook = new java.util.LinkedHashMap<>();
         webhook.put("url", webhookUrl(channel));
         webhook.put("events", expectedWebhookEvents(channel));
-        webhook.put("hmac", hmac);
+        webhook.put("customHeaders", headers);
 
         java.util.Map<String, Object> config = new java.util.LinkedHashMap<>();
         config.put("webhooks", List.of(webhook));

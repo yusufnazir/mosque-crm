@@ -73,6 +73,28 @@ WhatsApp caps media captions at 1024 characters — the default templates are we
    set-password link on the WhatsApp outbox, or logs the link for manual sharing.
 3. When the applicant has no email, the API still returns `activationUrl` to the admin.
 
+## Tracking the decision message
+
+Approving or rejecting a request used to leave the delivery outcome in the log only. Every join
+request now stores what happened to its decision message (`join_requests`, DDL `204`):
+
+| Column | Meaning |
+|---|---|
+| `message_channel` | `EMAIL` or `WHATSAPP` (null when nothing was sent) |
+| `message_status` | `QUEUED` (waiting in the WhatsApp outbox), `SENT` (mail service or WAHA accepted it) or `NOT_SENT` |
+| `message_outbound_id` | the `whatsapp_outbound_messages` row, so the message can be followed up in *WhatsApp → Queue* |
+| `message_error` | why nothing was sent, or the last delivery error |
+| `message_at` | when that outcome was recorded |
+
+The member-request screen shows all of it, plus a **Resend message** button
+(`POST /join-requests/{id}/resend-message`, permission `join_request.manage`). Resending issues a
+fresh set-password token, so it works even when the original link has expired, and it overwrites the
+stored outcome with the new one. Approving a request returns the same tracking fields in the response,
+so the confirmation toast can say straight away whether the applicant was actually messaged.
+
+Note that `SENT` means *accepted*, not *received*. Whether the recipient's phone got a WhatsApp
+message is shown by the delivery receipt — see [docs/WHATSAPP-CHANNELS.md](docs/WHATSAPP-CHANNELS.md).
+
 ## Test send
 
 The editor has a **Send test** button (requires `message_template.manage`). It sends the

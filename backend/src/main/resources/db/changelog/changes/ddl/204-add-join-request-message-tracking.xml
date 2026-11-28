@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        What happened to the message that tells the applicant about the decision.
+
+        Approving or rejecting a request sends one message (email or WhatsApp, per the tenant's
+        template). Until now the outcome was only written to the log, so an admin could not tell
+        whether anything left the building, let alone resend it. These columns keep the channel,
+        the status, the WhatsApp outbox row and the reason when nothing was sent.
+    -->
+
+    <changeSet id="b1000204-0000-0000-0000-000000000001" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="join_requests"/>
+            <not><columnExists tableName="join_requests" columnName="message_status"/></not>
+        </preConditions>
+        <comment>Delivery state of the message sent when a request is approved or rejected</comment>
+        <addColumn tableName="join_requests">
+            <column name="message_channel" type="VARCHAR(20)"/>
+            <column name="message_status" type="VARCHAR(20)"/>
+            <column name="message_outbound_id" type="BIGINT"/>
+            <column name="message_error" type="VARCHAR(1000)"/>
+            <column name="message_at" type="TIMESTAMP NULL"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Delivery receipts for the WhatsApp outbox.
+
+        SENT only means WAHA accepted the message. WhatsApp's own acknowledgements arrive later as
+        (per-session) `message.ack` webhooks: 0 PENDING, 1 SERVER_ACK, 2 DEVICE_ACK, 3 READ,
+        -1 ERROR. Storing them is what lets an operator see whether the recipient's phone really
+        received the message instead of trusting the HTTP 201.
+    -->
+
+    <changeSet id="b1000205-0000-0000-0000-000000000001" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="whatsapp_outbound_messages"/>
+            <not><columnExists tableName="whatsapp_outbound_messages" columnName="ack"/></not>
+        </preConditions>
+        <comment>Latest WhatsApp acknowledgement per outbound message</comment>
+        <addColumn tableName="whatsapp_outbound_messages">
+            <column name="ack" type="SMALLINT"/>
+            <column name="ack_name" type="VARCHAR(20)"/>
+            <column name="acked_at" type="TIMESTAMP NULL"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

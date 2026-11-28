@@ -25,6 +25,10 @@ public class WhatsAppMessageDTO {
     private String channelSession;
     private LocalDateTime createdAt;
     private LocalDateTime sentAt;
+    /** Latest WhatsApp receipt (0 pending … 3 read, -1 error); null when none arrived yet. */
+    private Integer ack;
+    private String ackName;
+    private LocalDateTime ackedAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -79,4 +83,13 @@ public class WhatsAppMessageDTO {
 
     public LocalDateTime getSentAt() { return sentAt; }
     public void setSentAt(LocalDateTime sentAt) { this.sentAt = sentAt; }
+
+    public Integer getAck() { return ack; }
+    public void setAck(Integer ack) { this.ack = ack; }
+
+    public String getAckName() { return ackName; }
+    public void setAckName(String ackName) { this.ackName = ackName; }
+
+    public LocalDateTime getAckedAt() { return ackedAt; }
+    public void setAckedAt(LocalDateTime ackedAt) { this.ackedAt = ackedAt; }
 }

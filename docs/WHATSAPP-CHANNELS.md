@@ -38,7 +38,7 @@ Resolution order: `configurations` row → environment variable → the default 
 | WAHA API key | `WAHA_API_KEY` | `WAHA_API_KEY` | secret | *(empty)* | same (sent as `X-Api-Key`, never logged) |
 | Fallback session name | `WAHA_SESSION` | `WAHA_SESSION` | string | `default` | migration 201 (import), `WhatsAppChannelService` error text. **Never** overrides a channel. |
 | Global webhook secret | `WAHA_WEBHOOK_SECRET` | `WAHA_WEBHOOK_SECRET` | secret | *(empty)* | `WhatsAppChannelService.expectedWebhookToken` for channels without their own token |
-| Default webhook events | `WAHA_WEBHOOK_EVENTS` | `WAHA_WEBHOOK_EVENTS` | CSV | `message` | `WhatsAppChannelService.expectedWebhookEvents` |
+| Default webhook events | `WAHA_WEBHOOK_EVENTS` | `WAHA_WEBHOOK_EVENTS` | CSV | `message,message.ack` | `WhatsAppChannelService.expectedWebhookEvents` |
 | Opt-out keywords | `WAHA_OPT_OUT_KEYWORDS` | `WAHA_OPT_OUT_KEYWORDS` | CSV | `stop,stop all,…` (see `WahaProperties`) | `WhatsAppWebhookService.detectOptOutKeyword` |
 | Connect timeout | `WAHA_CONNECT_TIMEOUT_MILLIS` | — | ms | `5000` | `WahaClient` (restart-bound) |
 | Read timeout | `WAHA_READ_TIMEOUT_MILLIS` | — | ms | `20000` | `WahaClient` (restart-bound) |
@@ -59,7 +59,7 @@ Resolution order: `configurations` row → environment variable → the default 
 | `is_default` | The number used when a caller names none (at most one row) | first row |
 | `webhook_token` | This channel's own webhook secret | generated on create; empty = global secret |
 | `webhook_url` | Webhook URL override | empty = `APP_BASE_URL` + `/api/whatsapp/webhook` |
-| `webhook_events` | WAHA events for this channel (CSV) | empty = global default list |
+| `webhook_events` | WAHA events for this channel (CSV) | empty = global default list (`message,message.ack` — see §6) |
 
 A session name can only be saved when **WAHA reports it at that moment** (`GET /api/sessions?all=true`);
 an unknown name, or an unreachable WAHA, is rejected with a 400. The dropdown is built from that same
@@ -134,8 +134,8 @@ X-Api-Key: <WAHA_API_KEY>
     "webhooks": [
       {
         "url": "<channel webhook url>",
-        "events": ["<channel events>"],
-        "hmac": { "key": "<channel webhook token>" }
+        "events": ["message", "message.ack"],
+        "customHeaders": { "X-Webhook-Token": "<channel webhook token>" }
       }
     ]
   }
@@ -148,7 +148,12 @@ Notes:
   the phone stays paired, no QR scan is needed.
 * Repeat for every session (one `PUT` per number).
 * The URL and token come from that channel's row — never from code.
+* The token must travel as the **`X-Webhook-Token` header** (`customHeaders`), not as WAHA's `hmac.key`:
+  `hmac` only makes WAHA sign the body with `X-Webhook-Hmac`, and the application verifies the plain
+  token header, so an `hmac`-only config is rejected with `403`.
 * No retry count is sent; WAHA applies its own default.
+* The `events` list must contain **`message.ack`** as well as `message`, otherwise replies arrive but
+  delivery receipts never do (see §6). Copy the list from `webhook-config` instead of typing one.
 
 ### Verify afterwards
 
@@ -156,11 +161,15 @@ Notes:
    `me.id`. Keep the `name → me.id` pairs from this call as the expected mapping.
 2. Send one message per number from *WhatsApp → Compose* (each with its own "Send from" number), then
    `GET /api/{session}/chats` for **each** session on WAHA: the message appears in exactly one session
-   and in the chat of the recipient.
+   and in the chat of the recipient. **This endpoint answers `400` unless the session was created with
+   `config.noweb.store.enabled=true` and `store.full_sync=true`** — on a session without the store,
+   verify instead from the recipient's phone and through the receipt column (step 5).
 3. Post a webhook payload per channel (see below) and check the app: `GET /whatsapp/messages` shows the
    channel on every row, and the Replies tab shows two separate threads for the same contact.
 4. Post the same payload with `"session": "does-not-exist"` → `400 {"code":"UNKNOWN_SESSION"}` and no row
    is created. Disable a channel and repeat → `400 {"code":"CHANNEL_DISABLED"}`.
+5. Post a receipt for a sent message (below) and reload the queue: the row's status column shows
+   *Delivered to phone* / *Read* (§6).
 
 Minimal payload shape (values are examples, not configuration):
 
@@ -180,9 +189,50 @@ Minimal payload shape (values are examples, not configuration):
 
 Send it with the channel's token: `X-Webhook-Token: <channel token>` (or `?token=`).
 
+A receipt looks like this — same token, `event` is `message.ack` and `fromMe` is `true` because the
+message is ours:
+
+```json
+{
+  "event": "message.ack",
+  "session": "<session>",
+  "payload": {
+    "id": "<the id sendText returned>",
+    "to": "<recipient digits>@c.us",
+    "ack": 3,
+    "ackName": "READ",
+    "fromMe": true
+  }
+}
+```
+
+
 ---
 
-## 6. Why nothing is hardcoded
+## 6. Delivery receipts (did it actually arrive?)
+
+`whatsapp_outbound_messages.status = SENT` only proves **WAHA accepted** the message. What happened
+afterwards comes back as WAHA's `message.ack` webhook, which this application stores on the row
+(DDL `205`):
+
+| `ack` | `ack_name` | Meaning | Queue screen |
+|---|---|---|---|
+| `0` | `PENDING` | WhatsApp has not processed it yet | *Not delivered yet* |
+| `1` | `SERVER` | Reached WhatsApp's servers | *Sent to WhatsApp* |
+| `2` | `DEVICE` | Reached the recipient's phone | *Delivered to phone* |
+| `3` | `READ` | The recipient opened the chat | *Read* |
+| `-1` | `ERROR` | WhatsApp rejected it | *Delivery failed* |
+
+* Receipts are matched on `wa_message_id` (the id WAHA returned from `sendText`/`sendFile`) and, when
+  a row predates that, on the most recent `SENT` message to that contact on that number.
+* WAHA emits one event per state change and they can arrive out of order, so a receipt never moves a
+  row backwards — a late `DEVICE` never overwrites `READ`.
+* For this to work the session's webhook `events` **must include `message.ack`**. The default list
+  (`WAHA_WEBHOOK_EVENTS`) does, so a channel with no own list is configured correctly by
+  `GET /whatsapp/channels/{id}/webhook-config`; a channel that overrides `webhook_events` has to add
+  it itself.
+
+## 7. Why nothing is hardcoded
 
 * WAHA paths, JSON field names and session states (`WORKING`, `SCAN_QR_CODE`, …) live in
   `com.mosque.crm.waha` only (`WahaClient.Path`, `WahaClient.Field`, `WahaSessionStatus`, `WahaEvent`).

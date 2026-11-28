@@ -1435,4 +1435,37 @@
             onDelete="CASCADE"/>
     </changeSet>
 
+    <changeSet id="b1000099-9990-0000-0000-000000000020" author="mosque-crm" runAlways="false">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="join_requests"/>
+            <tableExists tableName="whatsapp_outbound_messages"/>
+            <columnExists tableName="join_requests" columnName="message_outbound_id"/>
+            <not>
+                <foreignKeyConstraintExists foreignKeyName="fk_joinreq_message_outbound"/>
+            </not>
+        </preConditions>
+        <comment>A join request points at the WhatsApp message it was answered with</comment>
+        <addForeignKeyConstraint constraintName="fk_joinreq_message_outbound"
+            baseTableName="join_requests" baseColumnNames="message_outbound_id"
+            referencedTableName="whatsapp_outbound_messages" referencedColumnNames="id"
+            onDelete="SET NULL"/>
+        <createIndex indexName="idx_joinreq_message_outbound" tableName="join_requests">
+            <column name="message_outbound_id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="b1000099-9990-0000-0000-000000000021" author="mosque-crm" runAlways="false">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="whatsapp_outbound_messages"/>
+            <columnExists tableName="whatsapp_outbound_messages" columnName="wa_message_id"/>
+            <not>
+                <indexExists indexName="idx_wa_out_wa_message_id" tableName="whatsapp_outbound_messages"/>
+            </not>
+        </preConditions>
+        <comment>Delivery receipts arrive keyed by the WAHA message id, so that lookup must be indexed</comment>
+        <createIndex indexName="idx_wa_out_wa_message_id" tableName="whatsapp_outbound_messages">
+            <column name="wa_message_id"/>
+        </createIndex>
+    </changeSet>
+
 </databaseChangeLog>

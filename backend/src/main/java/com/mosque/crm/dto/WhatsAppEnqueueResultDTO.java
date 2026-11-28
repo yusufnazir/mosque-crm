@@ -16,6 +16,11 @@ public class WhatsAppEnqueueResultDTO {
 
     private String campaignId;
     private int queued;
+    /**
+     * The outbox row created for the first queued recipient. Callers that send one message
+     * (approval mails, activation links) store this id so they can report the exact row.
+     */
+    private Long firstQueuedMessageId;
     private int skippedOptOut;
     private int skippedInvalid;
     private int skippedNoPhone;
@@ -38,6 +43,9 @@ public class WhatsAppEnqueueResultDTO {
 
     public int getQueued() { return queued; }
     public void setQueued(int queued) { this.queued = queued; }
+
+    public Long getFirstQueuedMessageId() { return firstQueuedMessageId; }
+    public void setFirstQueuedMessageId(Long firstQueuedMessageId) { this.firstQueuedMessageId = firstQueuedMessageId; }
 
     public int getSkippedOptOut() { return skippedOptOut; }
     public void setSkippedOptOut(int skippedOptOut) { this.skippedOptOut = skippedOptOut; }

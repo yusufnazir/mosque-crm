@@ -111,6 +111,15 @@ export default function MemberRequestsPage() {
           // clipboard unavailable (e.g. insecure context) — the link is also in the request detail
         }
         setToast({ message: t('member_requests.activation_link_copied'), type: 'success' });
+      } else if (result?.messageStatus === 'NOT_SENT') {
+        setToast({
+          message: t('member_requests.approved_but_not_sent', {
+            reason: result.messageError || t('member_requests.message_unknown_reason'),
+          }),
+          type: 'error',
+        });
+      } else if (result?.messageStatus === 'QUEUED') {
+        setToast({ message: t('member_requests.approved_and_queued'), type: 'success' });
       } else {
         setToast({ message: t('member_requests.approved_success'), type: 'success' });
       }
@@ -250,6 +259,11 @@ export default function MemberRequestsPage() {
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[req.status] || 'bg-gray-100 text-gray-700'}`}>
                         {t(`member_requests.status_${req.status.toLowerCase()}`)}
                       </span>
+                      {req.messageStatus && (
+                        <p className="mt-1 text-[11px] text-gray-400">
+                          {t(`member_requests.message_status_${req.messageStatus.toLowerCase()}`)}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex gap-2">

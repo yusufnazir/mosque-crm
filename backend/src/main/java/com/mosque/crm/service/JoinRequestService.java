@@ -316,18 +316,81 @@ public class JoinRequestService {
 
         User user = userRepository.findByUsername(loginIdentifier)
             .orElseThrow(() -> new IllegalStateException("Approved member user not found"));
-        String setupToken = UUID.randomUUID().toString();
-        PasswordResetToken resetToken = new PasswordResetToken(user, setupToken,
-            LocalDateTime.now().plusHours(APPROVAL_TOKEN_HOURS));
-        passwordResetTokenRepository.save(resetToken);
-
-        String activationUrl = buildOrgUrl(org.getHandle(), "/reset-password?token=" + setupToken);
+        String activationUrl = issueActivationLink(user, org);
         String language = messageLanguageService.resolve(user.getId(), org.getId());
 
-        String displayName = ((request.getFirstName() == null ? "" : request.getFirstName().trim()) + " "
-                + (request.getLastName() == null ? "" : request.getLastName().trim())).trim();
+        sendApprovalMessage(request, org, loginIdentifier, language, activationUrl);
 
-        // Tenant-configured "membership approved" message (email or WhatsApp, with optional terms)
+        JoinRequestDTO dto = toDTO(request);
+        if (normalizeEmail(request.getEmail()) == null) {
+            // No email on file — hand the set-password link back to the admin.
+            dto.setActivationUrl(activationUrl);
+        }
+        return dto;
+    }
+
+    /**
+     * Re-sends the message that announced the decision (approval or rejection) and records the new
+     * outcome on the request. An approved member gets a fresh set-password link, so resending is
+     * always safe even when the original one has expired.
+     *
+     * @param requestedBy the admin who asked for the resend, for the audit log
+     * @return the request with its refreshed message tracking
+     */
+    public JoinRequestDTO resendDecisionMessage(Long id, String requestedBy) {
+        JoinRequest request = joinRequestRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Join request not found: " + id));
+
+        if (JoinRequest.Status.PENDING.name().equals(request.getStatus())) {
+            throw new IllegalStateException("Approve or reject the request before resending its message");
+        }
+
+        Organization org = organizationRepository.findById(request.getOrganizationId())
+            .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
+        String displayName = displayNameOf(request);
+        String language;
+        String activationUrl = null;
+
+        if (JoinRequest.Status.APPROVED.name().equals(request.getStatus())) {
+            User user = userRepository.findByUsername(resolveLoginIdentifier(request))
+                    .orElseThrow(() -> new IllegalStateException("Approved member user not found"));
+            language = messageLanguageService.resolve(user.getId(), org.getId());
+            activationUrl = issueActivationLink(user, org);
+            sendApprovalMessage(request, org, resolveLoginIdentifier(request), language, activationUrl);
+        } else {
+            language = messageLanguageService.organizationLanguage(org.getId());
+            sendRejectionMessage(request, org, language, displayName);
+        }
+
+        log.info("Decision message for join request {} resent by {}", request.getId(),
+                requestedBy == null || requestedBy.isBlank() ? "an administrator" : requestedBy);
+
+        JoinRequestDTO dto = toDTO(request);
+        if (activationUrl != null && normalizeEmail(request.getEmail()) == null) {
+            dto.setActivationUrl(activationUrl);
+        }
+        return dto;
+    }
+
+    /**
+     * Creates a fresh set-password token for the member and returns the URL that goes into the
+     * message. A resend therefore never depends on whether the previous link is still valid.
+     */
+    private String issueActivationLink(User user, Organization org) {
+        String setupToken = UUID.randomUUID().toString();
+        passwordResetTokenRepository.save(new PasswordResetToken(user, setupToken,
+                LocalDateTime.now().plusHours(APPROVAL_TOKEN_HOURS)));
+        return buildOrgUrl(org.getHandle(), "/reset-password?token=" + setupToken);
+    }
+
+    /**
+     * Sends the tenant-configured "membership approved" message (email or WhatsApp) and stores the
+     * outcome on the request, so an admin can see whether anything left the application and resend
+     * it without reading the log.
+     */
+    private void sendApprovalMessage(JoinRequest request, Organization org, String loginIdentifier,
+                                     String language, String activationUrl) {
+        String displayName = displayNameOf(request);
         MessageTemplateService.DeliveryResult delivery = messageTemplateService.dispatch(
                 MessageTemplateDefinitions.JOIN_REQUEST_APPROVED,
                 org,
@@ -337,10 +400,12 @@ public class JoinRequestService {
                 request.getPhone(),
                 buildMessageVariables(request, org, language, activationUrl, null));
 
-        // Nothing went out (no email, email failed, or WhatsApp could not be queued):
-        // fall back to the activation-link notifier so the member still hears about the account.
+        String primaryFailure = delivery.getFailureReason();
+        AccountActivationNotifier.Channel fallback = null;
         if (!delivery.isDelivered()) {
-            accountActivationNotifier.deliver(
+            // Nothing went out (no email, email failed, or WhatsApp could not be queued): fall back
+            // to the activation-link notifier so the member still hears about the account.
+            fallback = accountActivationNotifier.deliver(
                     displayName.isEmpty() ? null : displayName,
                     request.getPhone(),
                     loginIdentifier,
@@ -348,13 +413,81 @@ public class JoinRequestService {
                     false, language, org.getId(),
                     MessageTemplateDefinitions.JOIN_REQUEST_APPROVED);
         }
+        recordDecisionMessage(request, delivery, fallback, primaryFailure);
+    }
 
-        JoinRequestDTO dto = toDTO(request);
-        if (normalizeEmail(request.getEmail()) == null) {
-            // No email on file — hand the set-password link back to the admin.
-            dto.setActivationUrl(activationUrl);
+    private void sendRejectionMessage(JoinRequest request, Organization org, String language,
+                                      String displayName) {
+        MessageTemplateService.DeliveryResult delivery;
+        try {
+            delivery = messageTemplateService.dispatch(
+                    MessageTemplateDefinitions.JOIN_REQUEST_REJECTED,
+                    org,
+                    language,
+                    displayName.isEmpty() ? "applicant" : displayName,
+                    normalizeEmail(request.getEmail()),
+                    request.getPhone(),
+                    buildMessageVariables(request, org, language, null, request.getRejectionReason()));
+        } catch (Exception e) {
+            log.warn("Failed to send rejection message: {}", e.getMessage());
+            delivery = new MessageTemplateService.DeliveryResult();
+            delivery.setFailureReason(e.getMessage());
         }
-        return dto;
+        recordDecisionMessage(request, delivery, null, delivery.getFailureReason());
+    }
+
+    /**
+     * Stores what the decision message became: its channel, its status, the WhatsApp outbox row
+     * and the reason when nothing was delivered.
+     */
+    private void recordDecisionMessage(JoinRequest request, MessageTemplateService.DeliveryResult delivery,
+                                       AccountActivationNotifier.Channel fallback, String primaryFailure) {
+        String channel;
+        String status;
+        Long outboundId = delivery.getWhatsappMessageId();
+        String error;
+
+        if (delivery.isDelivered()) {
+            channel = delivery.isWhatsappQueued() ? JoinRequest.MessageChannel.WHATSAPP : JoinRequest.MessageChannel.EMAIL;
+            status = delivery.isWhatsappQueued() ? JoinRequest.MessageStatus.QUEUED : JoinRequest.MessageStatus.SENT;
+            error = null;
+        } else if (fallback == AccountActivationNotifier.Channel.WHATSAPP) {
+            // The activation-link fallback queued its own WhatsApp message; it does not expose the
+            // outbox row here, so the admin follows it up from WhatsApp → Queue.
+            channel = JoinRequest.MessageChannel.WHATSAPP;
+            status = JoinRequest.MessageStatus.QUEUED;
+            error = "Sent as the activation-link fallback (" + describe(primaryFailure) + ")";
+        } else if (fallback == AccountActivationNotifier.Channel.EMAIL) {
+            channel = JoinRequest.MessageChannel.EMAIL;
+            status = JoinRequest.MessageStatus.SENT;
+            error = null;
+        } else {
+            channel = null;
+            status = JoinRequest.MessageStatus.NOT_SENT;
+            error = describe(primaryFailure) + (fallback == AccountActivationNotifier.Channel.MANUAL
+                    ? "; the activation-link fallback could not be queued either"
+                    : "");
+        }
+
+        request.setMessageChannel(channel);
+        request.setMessageStatus(status);
+        request.setMessageOutboundId(outboundId);
+        request.setMessageError(truncate(error, 1000));
+        request.setMessageAt(LocalDateTime.now());
+        joinRequestRepository.save(request);
+    }
+
+    private static String describe(String failureReason) {
+        return failureReason == null || failureReason.isBlank() ? "nothing was sent" : failureReason;
+    }
+
+    private static String truncate(String value, int max) {
+        return value == null ? null : value.substring(0, Math.min(value.length(), max));
+    }
+
+    private static String displayNameOf(JoinRequest request) {
+        return ((request.getFirstName() == null ? "" : request.getFirstName().trim()) + " "
+                + (request.getLastName() == null ? "" : request.getLastName().trim())).trim();
     }
 
     private Person createPersonFromRequest(JoinRequest request, Organization org) {
@@ -429,26 +562,10 @@ public class JoinRequestService {
         joinRequestRepository.save(request);
 
         // Tenant-configured "membership rejected" message (email or WhatsApp)
-        try {
-            Organization org = organizationRepository.findById(request.getOrganizationId())
-                    .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
-            String displayName = ((request.getFirstName() == null ? "" : request.getFirstName().trim()) + " "
-                    + (request.getLastName() == null ? "" : request.getLastName().trim())).trim();
-            String language = messageLanguageService.organizationLanguage(org.getId());
-            MessageTemplateService.DeliveryResult delivery = messageTemplateService.dispatch(
-                    MessageTemplateDefinitions.JOIN_REQUEST_REJECTED,
-                    org,
-                    language,
-                    displayName.isEmpty() ? "applicant" : displayName,
-                    normalizeEmail(request.getEmail()),
-                    request.getPhone(),
-                    buildMessageVariables(request, org, language, null, rejectionReason));
-            if (!delivery.isDelivered()) {
-                log.info("Rejection decision for join request {} could not be delivered to the applicant", request.getId());
-            }
-        } catch (Exception e) {
-            log.warn("Failed to send rejection message: {}", e.getMessage());
-        }
+        Organization org = organizationRepository.findById(request.getOrganizationId())
+                .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
+        sendRejectionMessage(request, org, messageLanguageService.organizationLanguage(org.getId()),
+                displayNameOf(request));
 
         return toDTO(request);
     }
@@ -629,6 +746,11 @@ public class JoinRequestService {
         dto.setTermsVersionNumber(r.getTermsVersionNumber());
         dto.setTermsTitle(r.getTermsTitle());
         dto.setTermsAcceptedAt(r.getTermsAcceptedAt());
+        dto.setMessageChannel(r.getMessageChannel());
+        dto.setMessageStatus(r.getMessageStatus());
+        dto.setMessageOutboundId(r.getMessageOutboundId());
+        dto.setMessageError(r.getMessageError());
+        dto.setMessageAt(r.getMessageAt());
         return dto;
     }
 }

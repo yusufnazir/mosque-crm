@@ -52,6 +52,43 @@ public class WhatsAppOutboundMessage implements OrganizationAware {
         }
     }
 
+    /**
+     * WhatsApp acknowledgements, as WAHA reports them in {@code message.ack}. These describe what
+     * happened <em>after</em> WAHA accepted the send, which is what {@link Status#SENT} only proves.
+     */
+    public static final class Ack {
+        /** WhatsApp rejected the message. */
+        public static final int ERROR = -1;
+        /** Accepted, not yet delivered to a phone. */
+        public static final int PENDING = 0;
+        /** WhatsApp's servers have it. */
+        public static final int SERVER = 1;
+        /** The recipient's phone has it. */
+        public static final int DEVICE = 2;
+        /** The recipient opened the chat. */
+        public static final int READ = 3;
+
+        private Ack() {
+        }
+
+        /** Human readable name for a receipt value (used when WAHA does not send its own). */
+        public static String nameOf(int ack) {
+            switch (ack) {
+                case ERROR: return "ERROR";
+                case PENDING: return "PENDING";
+                case SERVER: return "SERVER";
+                case DEVICE: return "DEVICE";
+                case READ: return "READ";
+                default: return "UNKNOWN";
+            }
+        }
+
+        /** True when {@code candidate} is further along than {@code current} (or nothing is stored yet). */
+        public static boolean isProgress(Integer current, int candidate) {
+            return current == null || current == ERROR || candidate > current;
+        }
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -119,6 +156,17 @@ public class WhatsAppOutboundMessage implements OrganizationAware {
 
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
+
+    /** Latest WhatsApp receipt: {@link Ack#PENDING} … {@link Ack#READ}, or null when none arrived. */
+    @Column(name = "ack")
+    private Integer ack;
+
+    /** The receipt name exactly as WAHA sent it (SERVER / DEVICE / READ / ERROR). */
+    @Column(name = "ack_name", length = 20)
+    private String ackName;
+
+    @Column(name = "acked_at")
+    private LocalDateTime ackedAt;
 
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
@@ -196,6 +244,15 @@ public class WhatsAppOutboundMessage implements OrganizationAware {
 
     public LocalDateTime getSentAt() { return sentAt; }
     public void setSentAt(LocalDateTime sentAt) { this.sentAt = sentAt; }
+
+    public Integer getAck() { return ack; }
+    public void setAck(Integer ack) { this.ack = ack; }
+
+    public String getAckName() { return ackName; }
+    public void setAckName(String ackName) { this.ackName = ackName; }
+
+    public LocalDateTime getAckedAt() { return ackedAt; }
+    public void setAckedAt(LocalDateTime ackedAt) { this.ackedAt = ackedAt; }
 
     public LocalDateTime getDeletedAt() { return deletedAt; }
     public void setDeletedAt(LocalDateTime deletedAt) { this.deletedAt = deletedAt; }

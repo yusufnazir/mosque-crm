@@ -411,6 +411,7 @@ public class MessageTemplateService {
         try {
             ResolvedTemplate template = resolve(templateKey, organization.getId(), language);
             if (!template.isActive()) {
+                result.setFailureReason("The '" + templateKey + "' message template is disabled for this organization");
                 log.info("Message template '{}' is disabled for organization {} - nothing sent to {}",
                         templateKey, organization.getId(), recipientName);
                 return result;
@@ -426,16 +427,20 @@ public class MessageTemplateService {
             if (OrganizationMessageTemplate.CHANNEL_WHATSAPP.equals(template.getChannel())) {
                 List<EmailAttachment> documents = attachmentsFor(templateKey, organization, language,
                         template.isAttachTerms());
-                result.setWhatsappQueued(queueWhatsApp(organization, toPhone, body,
-                        whatsAppDocument(documents, language)));
+                WhatsAppEnqueue queued = queueWhatsApp(organization, toPhone, body,
+                        whatsAppDocument(documents, language));
+                result.setWhatsappQueued(queued.queued());
+                result.setWhatsappMessageId(queued.messageId());
                 if (!result.isWhatsappQueued()) {
-                    log.info("WhatsApp delivery of '{}' to {} was not possible (no usable phone number or queue rejected it)",
-                            templateKey, recipientName);
+                    result.setFailureReason(queued.failureReason());
+                    log.info("WhatsApp delivery of '{}' to {} was not possible: {}",
+                            templateKey, recipientName, queued.failureReason());
                 }
                 return result;
             }
 
             if (toEmail == null || toEmail.isBlank()) {
+                result.setFailureReason("No email address on file");
                 log.info("Message template '{}' uses email but {} has no email address", templateKey, recipientName);
                 return result;
             }
@@ -452,10 +457,12 @@ public class MessageTemplateService {
 
             result.setEmailSent(emailService.sendTemplateEmail(toEmail, subject, html, attachments));
             if (!result.isEmailSent()) {
+                result.setFailureReason("The mail service did not accept the message");
                 log.warn("Email delivery of '{}' to {} was not accepted by the mail service", templateKey, recipientName);
             }
             return result;
         } catch (Exception e) {
+            result.setFailureReason(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             log.error("Failed to dispatch message template '{}' to {}: {}", templateKey, recipientName, e.getMessage(), e);
             return result;
         }
@@ -690,19 +697,36 @@ public class MessageTemplateService {
 
     // ==================== WhatsApp ====================
 
-    private boolean queueWhatsApp(Organization organization, String rawPhone, String body, EmailAttachment attachment) {
+    /**
+     * Outcome of queueing one WhatsApp message: whether the outbox accepted it, the row it created
+     * (when known) and the reason when it did not.
+     */
+    private record WhatsAppEnqueue(boolean queued, Long messageId, String failureReason) {
+    }
+
+    private WhatsAppEnqueue queueWhatsApp(Organization organization, String rawPhone, String body,
+                                          EmailAttachment attachment) {
         if (body == null || body.isBlank()) {
-            return false;
+            return new WhatsAppEnqueue(false, null, "The message body is empty");
         }
         String phone = normalizeWhatsAppPhone(rawPhone);
         if (phone == null) {
-            return false;
+            return new WhatsAppEnqueue(false, null, rawPhone == null || rawPhone.isBlank()
+                    ? "No phone number on file"
+                    : "The phone number '" + rawPhone + "' is not a valid international number");
         }
         try {
-            return enqueueWhatsApp(phone, body, attachment).getQueued() > 0;
+            WhatsAppEnqueueResultDTO enqueued = enqueueWhatsApp(phone, body, attachment);
+            if (enqueued.getQueued() > 0) {
+                return new WhatsAppEnqueue(true, enqueued.getFirstQueuedMessageId(), null);
+            }
+            String reason = enqueued.getSkipped().isEmpty()
+                    ? "The message could not be queued"
+                    : describeSkip(enqueued.getSkipped().get(0), false);
+            return new WhatsAppEnqueue(false, null, reason);
         } catch (Exception e) {
-            log.warn("Could not queue the WhatsApp message: {}", e.getMessage());
-            return false;
+            log.warn("Could not queue the WhatsApp message to {}: {}", PhoneUtils.mask(phone), e.getMessage());
+            return new WhatsAppEnqueue(false, null, "WhatsApp is not available: " + e.getMessage());
         }
     }
 
@@ -1116,16 +1140,26 @@ public class MessageTemplateService {
         }
     }
 
-    /** Which channels a template dispatch actually used. */
+    /** Which channels a template dispatch actually used, and why it did nothing when it didn't. */
     public static class DeliveryResult {
         private boolean emailSent;
         private boolean whatsappQueued;
+        private Long whatsappMessageId;
+        private String failureReason;
 
         public boolean isEmailSent() { return emailSent; }
         public void setEmailSent(boolean emailSent) { this.emailSent = emailSent; }
 
         public boolean isWhatsappQueued() { return whatsappQueued; }
         public void setWhatsappQueued(boolean whatsappQueued) { this.whatsappQueued = whatsappQueued; }
+
+        /** The outbox row when the message was queued over WhatsApp. */
+        public Long getWhatsappMessageId() { return whatsappMessageId; }
+        public void setWhatsappMessageId(Long whatsappMessageId) { this.whatsappMessageId = whatsappMessageId; }
+
+        /** Admin-facing explanation when nothing was delivered. */
+        public String getFailureReason() { return failureReason; }
+        public void setFailureReason(String failureReason) { this.failureReason = failureReason; }
 
         public boolean isDelivered() { return emailSent || whatsappQueued; }
     }

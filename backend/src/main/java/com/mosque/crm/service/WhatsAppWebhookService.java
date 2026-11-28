@@ -22,6 +22,7 @@ import com.mosque.crm.repository.WhatsAppInboundRepository;
 import com.mosque.crm.repository.WhatsAppOptOutRepository;
 import com.mosque.crm.util.PhoneUtils;
 import com.mosque.crm.waha.WahaChatId;
+import com.mosque.crm.waha.WahaEvent;
 
 /**
  * Handles inbound WAHA webhook events.
@@ -127,6 +128,14 @@ public class WhatsAppWebhookService {
         if (payload.isMissingNode() || payload.isEmpty()) {
             return;
         }
+
+        // Delivery/read receipts for messages we sent. They carry fromMe=true, so they are handled
+        // before the inbound filter below.
+        if (WahaEvent.MESSAGE_ACK.equals(eventType)) {
+            handleAck(payload, channel);
+            return;
+        }
+
         // Our own outbound messages come back as events — ignore them
         if (payload.path("fromMe").asBoolean(false)) {
             return;
@@ -161,6 +170,26 @@ public class WhatsAppWebhookService {
 
         if (optOut) {
             registerOptOut(channel, fromPhone, keyword, inbound.getOrganizationId());
+        }
+    }
+
+    /** A WAHA delivery/read receipt for a message this application sent. */
+    private void handleAck(JsonNode payload, WhatsAppChannel channel) {
+        if (!payload.hasNonNull("ack")) {
+            log.debug("WAHA message.ack event without an 'ack' value, ignored");
+            return;
+        }
+        int ack = payload.path("ack").asInt();
+        String ackName = payload.path("ackName").asText(null);
+        String waMessageId = payload.path("id").asText(null);
+        // For our own messages the receipt names the recipient in `to`; `from` is the fallback.
+        String phone = WahaChatId.toPhoneE164(firstNonBlank(
+                payload.path("to").asText(null), payload.path("from").asText(null)));
+
+        boolean matched = outboundService.recordAck(channel.getId(), waMessageId, phone, ack, ackName);
+        if (!matched) {
+            log.debug("WAHA receipt ({}) for {} on channel '{}' does not match any queued message",
+                    ackName == null ? ack : ackName, phone, channel.getLabel());
         }
     }
 

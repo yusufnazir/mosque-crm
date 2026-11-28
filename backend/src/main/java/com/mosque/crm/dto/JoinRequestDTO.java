@@ -34,6 +34,16 @@ public class JoinRequestDTO {
      */
     private String activationUrl;
 
+    /** EMAIL or WHATSAPP — the channel of the message that announced the decision. */
+    private String messageChannel;
+    /** QUEUED, SENT or NOT_SENT. */
+    private String messageStatus;
+    /** The WhatsApp outbox row behind the message, when it went out over WhatsApp. */
+    private Long messageOutboundId;
+    /** Why nothing was sent, or the last delivery error. */
+    private String messageError;
+    private LocalDateTime messageAt;
+
     public JoinRequestDTO() {}
 
     public Long getId() { return id; }
@@ -104,6 +114,21 @@ public class JoinRequestDTO {
 
     public String getActivationUrl() { return activationUrl; }
     public void setActivationUrl(String activationUrl) { this.activationUrl = activationUrl; }
+
+    public String getMessageChannel() { return messageChannel; }
+    public void setMessageChannel(String messageChannel) { this.messageChannel = messageChannel; }
+
+    public String getMessageStatus() { return messageStatus; }
+    public void setMessageStatus(String messageStatus) { this.messageStatus = messageStatus; }
+
+    public Long getMessageOutboundId() { return messageOutboundId; }
+    public void setMessageOutboundId(Long messageOutboundId) { this.messageOutboundId = messageOutboundId; }
+
+    public String getMessageError() { return messageError; }
+    public void setMessageError(String messageError) { this.messageError = messageError; }
+
+    public LocalDateTime getMessageAt() { return messageAt; }
+    public void setMessageAt(LocalDateTime messageAt) { this.messageAt = messageAt; }
 
     public LocalDateTime getTermsAcceptedAt() { return termsAcceptedAt; }
     public void setTermsAcceptedAt(LocalDateTime termsAcceptedAt) { this.termsAcceptedAt = termsAcceptedAt; }

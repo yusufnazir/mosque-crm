@@ -26,6 +26,15 @@ export interface JoinRequestDTO {
   termsAcceptedAt?: string;
   /** Only present right after approving a request that has no email address. */
   activationUrl?: string | null;
+  /** EMAIL or WHATSAPP — the channel that carried the message announcing the decision. */
+  messageChannel?: 'EMAIL' | 'WHATSAPP' | null;
+  /** QUEUED (waiting in the WhatsApp outbox), SENT (accepted), NOT_SENT (nothing left the app). */
+  messageStatus?: 'QUEUED' | 'SENT' | 'NOT_SENT' | null;
+  /** The WhatsApp outbox row behind the message, when it went out over WhatsApp. */
+  messageOutboundId?: number | null;
+  /** Why nothing was sent, or the last delivery error. */
+  messageError?: string | null;
+  messageAt?: string | null;
 }
 
 export interface JoinRequestCreateDTO {
@@ -85,6 +94,10 @@ export const joinRequestApi = {
   /** Admin — approve or reject a join request. */
   review: (id: number, action: 'approve' | 'reject', rejectionReason?: string) =>
     ApiClient.put<JoinRequestDTO>(`/join-requests/${id}/review`, { action, rejectionReason }),
+
+  /** Admin — re-send the message that announced the decision (approval or rejection). */
+  resendMessage: (id: number) =>
+    ApiClient.post<JoinRequestDTO>(`/join-requests/${id}/resend-message`, {}),
 
   /** Admin — delete a join request. */
   remove: (id: number) =>

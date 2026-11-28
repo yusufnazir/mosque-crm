@@ -28,6 +28,28 @@ public class JoinRequest implements OrganizationAware {
         PENDING, APPROVED, REJECTED
     }
 
+    /** Which channel carried the decision message to the applicant. */
+    public static final class MessageChannel {
+        public static final String EMAIL = "EMAIL";
+        public static final String WHATSAPP = "WHATSAPP";
+
+        private MessageChannel() {
+        }
+    }
+
+    /** What became of the decision message. */
+    public static final class MessageStatus {
+        /** Waiting in the WhatsApp outbox for the dispatcher. */
+        public static final String QUEUED = "QUEUED";
+        /** Handed to the mail service, or accepted by WAHA. */
+        public static final String SENT = "SENT";
+        /** Nothing left the application (no usable address, opted out, already queued, ...). */
+        public static final String NOT_SENT = "NOT_SENT";
+
+        private MessageStatus() {
+        }
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -107,6 +129,25 @@ public class JoinRequest implements OrganizationAware {
 
     @Column(name = "submitted_at", nullable = false, updatable = false)
     private LocalDateTime submittedAt;
+
+    /** Channel of the message that told the applicant about the decision (null = never sent). */
+    @Column(name = "message_channel", length = 20)
+    private String messageChannel;
+
+    /** {@link MessageStatus} of that message. */
+    @Column(name = "message_status", length = 20)
+    private String messageStatus;
+
+    /** The WhatsApp outbox row, so the admin can follow it up in WhatsApp → Queue. */
+    @Column(name = "message_outbound_id")
+    private Long messageOutboundId;
+
+    /** Why nothing was sent, or the last delivery error. */
+    @Column(name = "message_error", length = 1000)
+    private String messageError;
+
+    @Column(name = "message_at")
+    private LocalDateTime messageAt;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -196,6 +237,21 @@ public class JoinRequest implements OrganizationAware {
 
     public LocalDateTime getSubmittedAt() { return submittedAt; }
     public void setSubmittedAt(LocalDateTime submittedAt) { this.submittedAt = submittedAt; }
+
+    public String getMessageChannel() { return messageChannel; }
+    public void setMessageChannel(String messageChannel) { this.messageChannel = messageChannel; }
+
+    public String getMessageStatus() { return messageStatus; }
+    public void setMessageStatus(String messageStatus) { this.messageStatus = messageStatus; }
+
+    public Long getMessageOutboundId() { return messageOutboundId; }
+    public void setMessageOutboundId(Long messageOutboundId) { this.messageOutboundId = messageOutboundId; }
+
+    public String getMessageError() { return messageError; }
+    public void setMessageError(String messageError) { this.messageError = messageError; }
+
+    public LocalDateTime getMessageAt() { return messageAt; }
+    public void setMessageAt(LocalDateTime messageAt) { this.messageAt = messageAt; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

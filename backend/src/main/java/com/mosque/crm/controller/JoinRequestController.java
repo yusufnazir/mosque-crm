@@ -191,6 +191,29 @@ public class JoinRequestController {
     }
 
     /**
+     * Admin — re-send the message that announced the decision (approval or rejection).
+     *
+     * The response carries the refreshed message tracking, so the caller can tell immediately
+     * whether the resend was queued, emailed or refused (and why).
+     */
+    @PostMapping("/{id}/resend-message")
+    public ResponseEntity<?> resendMessage(@PathVariable Long id) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String requestedBy = authentication != null ? authentication.getName() : "unknown";
+        try {
+            return ResponseEntity.ok(joinRequestService.resendDecisionMessage(id, requestedBy));
+        } catch (IllegalArgumentException e) {
+            Map<String, String> error = new HashMap<>();
+            error.put("error", e.getMessage());
+            return ResponseEntity.status(404).body(error);
+        } catch (IllegalStateException e) {
+            Map<String, String> error = new HashMap<>();
+            error.put("error", e.getMessage());
+            return ResponseEntity.status(409).body(error);
+        }
+    }
+
+    /**
      * Admin — delete a join request record.
      */
     @DeleteMapping("/{id}")

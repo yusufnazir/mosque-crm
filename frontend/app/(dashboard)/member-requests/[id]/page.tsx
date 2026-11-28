@@ -3,9 +3,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTranslation } from '@/lib/i18n/LanguageContext';
+import { useAuth } from '@/lib/auth/AuthContext';
 import { joinRequestApi, JoinRequestDTO } from '@/lib/joinRequestApi';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import ToastNotification from '@/components/ToastNotification';
+import Link from 'next/link';
 
 const STATUS_COLORS: Record<string, string> = {
   PENDING: 'bg-amber-100 text-amber-800',
@@ -13,8 +15,15 @@ const STATUS_COLORS: Record<string, string> = {
   REJECTED: 'bg-red-100 text-red-800',
 };
 
+const MESSAGE_STATUS_COLORS: Record<string, string> = {
+  QUEUED: 'bg-amber-100 text-amber-800',
+  SENT: 'bg-emerald-100 text-emerald-800',
+  NOT_SENT: 'bg-red-100 text-red-800',
+};
+
 export default function MemberRequestDetailPage() {
   const { t } = useTranslation();
+  const { can } = useAuth();
   const params = useParams();
   const router = useRouter();
   const id = Number(params.id);
@@ -22,6 +31,7 @@ export default function MemberRequestDetailPage() {
   const [request, setRequest] = useState<JoinRequestDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Approve confirm
@@ -74,6 +84,26 @@ export default function MemberRequestDetailPage() {
       setActivationCopied(true);
     } catch {
       setActivationCopied(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setResending(true);
+    try {
+      const result = await joinRequestApi.resendMessage(id);
+      setActivationUrl(result?.activationUrl ?? null);
+      setActivationCopied(false);
+      setToast({
+        message: result?.messageStatus === 'NOT_SENT'
+          ? t('member_requests.resend_failed', { reason: result?.messageError || t('member_requests.message_unknown_reason') })
+          : t('member_requests.resend_success'),
+        type: result?.messageStatus === 'NOT_SENT' ? 'error' : 'success',
+      });
+      fetchRequest();
+    } catch {
+      setToast({ message: t('member_requests.resend_error'), type: 'error' });
+    } finally {
+      setResending(false);
     }
   };
 
@@ -222,6 +252,74 @@ export default function MemberRequestDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Message that announced the decision */}
+      {request.status !== 'PENDING' && (
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 mb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-charcoal">{t('member_requests.message_title')}</h2>
+              <p className="text-sm text-gray-500 mt-0.5">{t('member_requests.message_hint')}</p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              {request.messageChannel && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">
+                  {t(`member_requests.message_channel_${request.messageChannel.toLowerCase()}`)}
+                </span>
+              )}
+              {request.messageStatus && (
+                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${MESSAGE_STATUS_COLORS[request.messageStatus] || 'bg-gray-100 text-gray-700'}`}>
+                  {t(`member_requests.message_status_${request.messageStatus.toLowerCase()}`)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {!request.messageStatus && (
+            <p className="mt-3 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              {t('member_requests.message_not_recorded')}
+            </p>
+          )}
+
+          {request.messageStatus === 'QUEUED' && (
+            <p className="mt-3 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              {t('member_requests.message_queued_hint')}
+            </p>
+          )}
+
+          {request.messageStatus === 'SENT' && request.messageChannel === 'WHATSAPP' && (
+            <p className="mt-3 text-sm text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+              {t('member_requests.message_sent_whatsapp_hint')}
+            </p>
+          )}
+
+          {request.messageError && (
+            <p className="mt-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 break-words">
+              {request.messageError}
+            </p>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            {request.messageAt && (
+              <span className="text-xs text-gray-400">{new Date(request.messageAt).toLocaleString()}</span>
+            )}
+            {request.messageChannel === 'WHATSAPP' && (
+              <Link href="/whatsapp" className="text-xs font-medium text-emerald-700 hover:underline">
+                {t('member_requests.message_open_queue')}
+              </Link>
+            )}
+            {can('join_request.manage') && (
+              <button
+                onClick={handleResend}
+                disabled={resending}
+                className="ml-auto px-4 py-2 text-sm font-medium bg-white border border-emerald-300 text-emerald-700 rounded-lg hover:bg-emerald-50 disabled:opacity-50 transition"
+              >
+                {resending ? t('common.loading') : t('member_requests.resend')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Actions */}
       {request.status === 'PENDING' && (

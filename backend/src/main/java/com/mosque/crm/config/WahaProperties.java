@@ -32,7 +32,7 @@ public class WahaProperties {
     private String webhookSecret = "";
 
     /** Default WAHA event list for channels that do not configure their own (comma separated). */
-    private String webhookEvents = WahaEvent.MESSAGE;
+    private String webhookEvents = WahaEvent.MESSAGE + "," + WahaEvent.MESSAGE_ACK;
 
     /**
      * Reply keywords that mean "never message this number again from this number" (comma
