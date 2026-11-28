@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.mosque.crm.dto.EmailAttachment;
 import com.mosque.crm.dto.WhatsAppEnqueueRequest;
 import com.mosque.crm.dto.WhatsAppEnqueueResultDTO;
 import com.mosque.crm.dto.WhatsAppSkippedRecipientDTO;
@@ -52,6 +53,7 @@ public class AccountActivationNotifier {
     private final EmailService emailService;
     private final ConfigurationService configurationService;
     private final MessageLanguageService messageLanguageService;
+    private final MemberGuideService memberGuideService;
 
     public AccountActivationNotifier(WhatsAppOutboundService outboundService,
                                      WahaClient wahaClient,
@@ -60,7 +62,8 @@ public class AccountActivationNotifier {
                                      OrganizationRepository organizationRepository,
                                      EmailService emailService,
                                      ConfigurationService configurationService,
-                                     MessageLanguageService messageLanguageService) {
+                                     MessageLanguageService messageLanguageService,
+                                     MemberGuideService memberGuideService) {
         this.outboundService = outboundService;
         this.wahaClient = wahaClient;
         this.wahaSettings = wahaSettings;
@@ -69,6 +72,7 @@ public class AccountActivationNotifier {
         this.emailService = emailService;
         this.configurationService = configurationService;
         this.messageLanguageService = messageLanguageService;
+        this.memberGuideService = memberGuideService;
     }
 
     public Channel deliverWelcome(Person person, User user, String setupToken, String rawPhone) {
@@ -126,13 +130,28 @@ public class AccountActivationNotifier {
         }
 
         try {
+            Organization organization = organizationId == null ? null
+                    : organizationRepository.findById(organizationId).orElse(null);
+            // A member without email never sees the approval email, so the guide travels with
+            // this WhatsApp document — in the same language as the message itself.
+            EmailAttachment guide = organization == null ? null
+                    : memberGuideService.attachment(organization, language);
+            String organizationName = organization == null || organization.getName() == null
+                    ? ""
+                    : organization.getName();
+
             WhatsAppEnqueueRequest request = new WhatsAppEnqueueRequest();
             request.setRecipientType("CUSTOM");
             request.setPhones(List.of(phone));
             request.setChannelId(channel.getId());
             request.setProfile(WhatsAppOutboundMessage.Profile.CONVERSATION);
             request.setDefaultCountryCode(wahaSettings.effective().getDefaultCountryCode());
-            request.setTemplate(buildMessage(username, activationUrl, language, organizationId));
+            request.setTemplate(buildMessage(organizationName, username, activationUrl, language, guide != null));
+            if (guide != null) {
+                request.setMediaFilename(guide.getFilename());
+                request.setMediaMimetype(guide.getContentType());
+                request.setMediaBase64(guide.getBase64Content());
+            }
 
             WhatsAppEnqueueResultDTO result = outboundService.enqueue(request, null);
             if (result.getQueued() > 0) {
@@ -186,8 +205,8 @@ public class AccountActivationNotifier {
                 who, why, username, activationUrl);
     }
 
-    private String buildMessage(String username, String activationUrl, String language, Long organizationId) {
-        String organizationName = currentOrganizationName(organizationId);
+    private String buildMessage(String organizationName, String username, String activationUrl,
+                                String language, boolean withGuide) {
         StringBuilder message = new StringBuilder();
         boolean dutch = "nl".equals(language);
         message.append(dutch ? "Hallo,\n\n" : "Hello,\n\n");
@@ -205,15 +224,11 @@ public class AccountActivationNotifier {
         if (username != null && !username.isBlank()) {
             message.append(dutch ? "Uw gebruikersnaam: " : "Your username: ").append(username);
         }
-        return message.toString();
-    }
-
-    private String currentOrganizationName(Long organizationId) {
-        if (organizationId == null) {
-            return "";
+        if (withGuide) {
+            message.append(dutch
+                    ? "\n\nIn de bijlage vindt u de ledenhandleiding."
+                    : "\n\nThe member guide is attached.");
         }
-        return organizationRepository.findById(organizationId)
-                .map(Organization::getName)
-                .orElse("");
+        return message.toString();
     }
 }

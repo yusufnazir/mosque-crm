@@ -20,6 +20,7 @@ import freemarker.template.Configuration;
 import freemarker.template.Template;
 
 import com.mosque.crm.config.WahaProperties;
+import com.mosque.crm.dto.EmailAttachment;
 import com.mosque.crm.dto.WhatsAppEnqueueRequest;
 import com.mosque.crm.dto.WhatsAppEnqueueResultDTO;
 import com.mosque.crm.entity.Organization;
@@ -53,6 +54,7 @@ class AccountActivationNotifierTest {
     @Mock private EmailService emails;
     @Mock private ConfigurationService configuration;
     @Mock private MessageLanguageService languages;
+    @Mock private MemberGuideService memberGuideService;
     @Spy @InjectMocks private AccountActivationNotifier notifier;
 
     @ParameterizedTest
@@ -134,5 +136,38 @@ class AccountActivationNotifierTest {
         assertThat(request.getValue().getChannelId()).isEqualTo(5L);
         assertThat(request.getValue().getTemplate())
                 .contains("Example heeft een ledenaccount", "Uw gebruikersnaam: member", "https://example.invalid/token");
+    }
+
+    /**
+     * A member without an email address only receives this WhatsApp message, so the member
+     * guide must ride along as a document — in the same language as the message.
+     */
+    @Test
+    void guideIsAttachedToTheFallbackMessageInItsOwnLanguage() {
+        Organization organization = new Organization("Example");
+        WhatsAppEnqueueResultDTO result = new WhatsAppEnqueueResultDTO();
+        result.setQueued(1);
+        WhatsAppChannel channel = new WhatsAppChannel();
+        channel.setId(5L);
+        channel.setLabel("Members");
+        channel.setWahaSession("members");
+        when(wahaSettings.effective()).thenReturn(new WahaProperties());
+        when(wahaClient.isConfigured()).thenReturn(true);
+        when(channelService.requireChannel(isNull(), anyString())).thenReturn(channel);
+        when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
+        when(organizationRepository.findById(3L)).thenReturn(Optional.of(organization));
+        when(memberGuideService.attachment(organization, "nl")).thenReturn(
+                new EmailAttachment("ledenhandleiding.pdf", "application/pdf", "JVBERi0="));
+        when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
+
+        assertThat(notifier.deliver("Name", "+5978542222", "member", "https://example.invalid/token",
+                false, "nl", 3L)).isEqualTo(AccountActivationNotifier.Channel.WHATSAPP);
+
+        ArgumentCaptor<WhatsAppEnqueueRequest> request = ArgumentCaptor.forClass(WhatsAppEnqueueRequest.class);
+        verify(outboundService).enqueue(request.capture(), isNull());
+        assertThat(request.getValue().getMediaFilename()).isEqualTo("ledenhandleiding.pdf");
+        assertThat(request.getValue().getMediaMimetype()).isEqualTo("application/pdf");
+        assertThat(request.getValue().getMediaBase64()).isEqualTo("JVBERi0=");
+        assertThat(request.getValue().getTemplate()).contains("In de bijlage vindt u de ledenhandleiding");
     }
 }

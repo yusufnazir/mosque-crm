@@ -19,7 +19,12 @@ runtime by `MemberGuideService`.
 
 - **Who gets it:** every applicant whose membership request an admin approves. The PDF is
   attached to the `join_request.approved` message (email **and** WhatsApp), next to the
-  activation link.
+  activation link. When the email cannot be used (no address, mail service down, template
+  disabled), the WhatsApp fallback in `AccountActivationNotifier` sends the same document.
+- **Language:** whichever language the message is composed in — the member's preferred
+  language, else the organization language (`MessageLanguageService.resolve`). So a Dutch
+  member gets `ledenhandleiding.pdf`, an English member `member-guide.pdf`, regardless of which
+  language the tenant customized the template in.
 - **Placeholders:** `{{app.name}}`, `{{organization.name}}`, `{{organization.contact}}`
   (email, phone, website of the tenant) and `{{login.url}}` (the tenant subdomain). They are
   filled per organization, so the PDF never shows another mosque's details.
