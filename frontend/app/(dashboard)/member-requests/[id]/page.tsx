@@ -7,6 +7,9 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import { joinRequestApi, JoinRequestDTO } from '@/lib/joinRequestApi';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import ToastNotification from '@/components/ToastNotification';
+import CountrySelectWithFlags from '@/components/CountrySelectWithFlags';
+import PhoneInput, { isValidPhoneNumber, parsePhoneNumber } from 'react-phone-number-input';
+import type { Country } from 'react-phone-number-input';
 import Link from 'next/link';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -20,6 +23,19 @@ const MESSAGE_STATUS_COLORS: Record<string, string> = {
   SENT: 'bg-emerald-100 text-emerald-800',
   NOT_SENT: 'bg-red-100 text-red-800',
 };
+
+/** An error body is JSON; a short reason is what the admin needs to see. */
+function reasonOf(error: unknown, fallback: string): string {
+  if (!(error instanceof Error) || !error.message) {
+    return fallback;
+  }
+  try {
+    const parsed = JSON.parse(error.message) as { error?: string; message?: string };
+    return parsed.error || parsed.message || fallback;
+  } catch {
+    return error.message || fallback;
+  }
+}
 
 export default function MemberRequestDetailPage() {
   const { t } = useTranslation();
@@ -44,6 +60,12 @@ export default function MemberRequestDetailPage() {
   const [showRejectConfirm, setShowRejectConfirm] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
 
+  // Contact correction (the approval message goes to this phone / email)
+  const [showContactEditor, setShowContactEditor] = useState(false);
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactSaving, setContactSaving] = useState(false);
+
   const fetchRequest = useCallback(async () => {
     setLoading(true);
     try {
@@ -66,7 +88,16 @@ export default function MemberRequestDetailPage() {
       const result = await joinRequestApi.review(id, 'approve');
       setActivationUrl(result?.activationUrl ?? null);
       setActivationCopied(false);
-      setToast({ message: t('member_requests.approved_success'), type: 'success' });
+      setToast({
+        message: result?.messageStatus === 'NOT_SENT'
+          ? t('member_requests.approved_but_not_sent', {
+              reason: result?.messageError || t('member_requests.message_unknown_reason'),
+            })
+          : result?.messageStatus === 'QUEUED'
+            ? t('member_requests.approved_and_queued')
+            : t('member_requests.approved_success'),
+        type: result?.messageStatus === 'NOT_SENT' ? 'error' : 'success',
+      });
       setShowApproveConfirm(false);
       window.dispatchEvent(new Event('requests:updated'));
       fetchRequest();
@@ -106,6 +137,42 @@ export default function MemberRequestDetailPage() {
       setResending(false);
     }
   };
+
+  const openContactEditor = () => {
+    if (!request) return;
+    setContactEmail(request.email ?? '');
+    setContactPhone(/^\+\d+$/.test(request.phone ?? '') ? (request.phone as string) : '');
+    setShowContactEditor(true);
+  };
+
+  const handleSaveContact = async () => {
+    const email = contactEmail.trim();
+    const phone = contactPhone.trim();
+    if (!email && !phone) {
+      setToast({ message: t('member_requests.edit_contact_required'), type: 'error' });
+      return;
+    }
+    if (phone && !isValidPhoneNumber(phone)) {
+      setToast({ message: t('member_requests.edit_contact_invalid_phone'), type: 'error' });
+      return;
+    }
+    setContactSaving(true);
+    try {
+      await joinRequestApi.updateContact(id, { email: email || undefined, phone: phone || undefined });
+      setShowContactEditor(false);
+      setToast({ message: t('member_requests.edit_contact_saved'), type: 'success' });
+      fetchRequest();
+    } catch (error) {
+      setToast({ message: reasonOf(error, t('member_requests.edit_contact_error')), type: 'error' });
+    } finally {
+      setContactSaving(false);
+    }
+  };
+
+  const contactCountry = ((): Country | undefined => {
+    const parsed = parsePhoneNumber(contactPhone || '');
+    return parsed?.country || undefined;
+  })();
 
   const handleReject = async () => {
     setActionLoading(true);
@@ -169,6 +236,14 @@ export default function MemberRequestDetailPage() {
             </div>
             <p className="text-sm text-gray-500 mt-0.5">{request.email || request.phone}</p>
           </div>
+          {can('join_request.manage') && (
+            <button
+              onClick={openContactEditor}
+              className="shrink-0 px-3 py-1.5 text-xs font-medium border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition"
+            >
+              {t('member_requests.edit_contact')}
+            </button>
+          )}
         </div>
 
         <div className="mt-4 pt-4 border-t border-gray-100 flex items-center gap-1.5 text-xs text-gray-400">
@@ -408,6 +483,65 @@ export default function MemberRequestDetailPage() {
                 className="flex-1 bg-red-600 text-white py-2 rounded-lg font-medium hover:bg-red-700 transition disabled:opacity-50"
               >
                 {actionLoading ? t('common.loading') : t('member_requests.reject')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contact correction modal */}
+      {showContactEditor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
+            <h2 className="text-lg font-bold text-charcoal mb-2">{t('member_requests.edit_contact_title')}</h2>
+            <p className="text-gray-600 text-sm mb-4">{t('member_requests.edit_contact_hint')}</p>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-charcoal mb-1">
+                  {t('member_requests.edit_contact_email')}
+                </label>
+                <input
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-400 focus:border-transparent text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-charcoal mb-1">
+                  {t('member_requests.edit_contact_phone')}
+                </label>
+                <PhoneInput
+                  international
+                  value={contactPhone || undefined}
+                  onChange={(value) => setContactPhone(value ?? '')}
+                  defaultCountry={contactCountry}
+                  countrySelectComponent={CountrySelectWithFlags}
+                  placeholder={t('register_member.phone_placeholder')}
+                  className="phone-field w-full px-3 py-2 border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-emerald-400"
+                />
+                {request.phone && !/^\+\d+$/.test(request.phone) && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    {t('member_requests.edit_contact_legacy_phone', { phone: request.phone })}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-6">
+              <button
+                onClick={() => setShowContactEditor(false)}
+                className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg font-medium hover:bg-gray-50 transition"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                onClick={handleSaveContact}
+                disabled={contactSaving}
+                className="flex-1 bg-emerald-600 text-white py-2 rounded-lg font-medium hover:bg-emerald-700 transition disabled:opacity-50"
+              >
+                {contactSaving ? t('common.loading') : t('member_requests.edit_contact_save')}
               </button>
             </div>
           </div>

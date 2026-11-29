@@ -19,6 +19,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mosque.crm.dto.JoinRequestContactDTO;
 import com.mosque.crm.dto.JoinRequestCreateDTO;
 import com.mosque.crm.dto.JoinRequestDTO;
 import com.mosque.crm.entity.JoinRequest;
@@ -38,6 +39,7 @@ import com.mosque.crm.repository.PersonRepository;
 import com.mosque.crm.repository.RoleRepository;
 import com.mosque.crm.repository.UserMemberLinkRepository;
 import com.mosque.crm.repository.UserRepository;
+import com.mosque.crm.util.PhoneUtils;
 
 @Service
 @Transactional
@@ -62,6 +64,7 @@ public class JoinRequestService {
     private final UserContactService userContacts;
     private final MessageTemplateService messageTemplateService;
     private final MemberGuideService memberGuideService;
+    private final WahaSettingsService wahaSettings;
 
     public JoinRequestService(
             JoinRequestRepository joinRequestRepository,
@@ -79,7 +82,8 @@ public class JoinRequestService {
             MessageLanguageService messageLanguageService,
             UserContactService userContacts,
             MessageTemplateService messageTemplateService,
-            MemberGuideService memberGuideService) {
+            MemberGuideService memberGuideService,
+            WahaSettingsService wahaSettings) {
         this.joinRequestRepository = joinRequestRepository;
         this.organizationRepository = organizationRepository;
         this.personRepository = personRepository;
@@ -96,6 +100,7 @@ public class JoinRequestService {
         this.userContacts = userContacts;
         this.messageTemplateService = messageTemplateService;
         this.memberGuideService = memberGuideService;
+        this.wahaSettings = wahaSettings;
     }
 
     /**
@@ -370,6 +375,113 @@ public class JoinRequestService {
             dto.setActivationUrl(activationUrl);
         }
         return dto;
+    }
+
+    /**
+     * Corrects the applicant's email address and/or phone number.
+     *
+     * The number on a request is what the approval message is sent to, so a typo (a national number
+     * with the wrong country code being the usual one) has to be fixable without SQL. The same
+     * values are pushed to the member record and the account that approval already created, so the
+     * member does not end up with two different numbers.
+     *
+     * @param requestedBy the admin who made the correction, for the audit log
+     */
+    public JoinRequestDTO updateContact(Long id, JoinRequestContactDTO dto, String requestedBy) {
+        JoinRequest request = joinRequestRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Join request not found: " + id));
+
+        String email = normalizeEmail(dto == null ? null : dto.getEmail());
+        String phone = toE164(dto == null ? null : dto.getPhone());
+        if (email == null && phone == null) {
+            throw new IllegalArgumentException("Provide an email address or a phone number.");
+        }
+
+        String oldLogin = loginIdentifierOrNull(request);
+        String oldPhone = normalizePhone(request.getPhone());
+
+        requireContactAvailable(request, email, phone);
+
+        request.setEmail(email);
+        request.setPhone(phone);
+        joinRequestRepository.save(request);
+
+        if (request.getPersonId() != null) {
+            personRepository.findById(request.getPersonId()).ifPresent(person -> {
+                if (email != null) {
+                    person.setEmail(email);
+                }
+                if (phone != null) {
+                    person.setPhone(phone);
+                }
+                personRepository.save(person);
+            });
+        }
+
+        updateAccountContacts(oldLogin, oldPhone, email, phone);
+
+        log.info("Contact details of join request {} updated by {} (email {}, phone {})", request.getId(),
+                requestedBy == null || requestedBy.isBlank() ? "an administrator" : requestedBy,
+                email == null ? "unchanged/absent" : email,
+                phone == null ? "unchanged/absent" : PhoneUtils.mask(phone));
+        return toDTO(request);
+    }
+
+    /** Refuses a contact that another request in the same organization already uses. */
+    private void requireContactAvailable(JoinRequest request, String email, String phone) {
+        if (email != null && !email.equalsIgnoreCase(request.getEmail())
+                && joinRequestRepository.existsByEmailIgnoreCaseAndOrganizationId(email, request.getOrganizationId())) {
+            throw new IllegalStateException("This email already has a registration request in this organization.");
+        }
+        if (phone != null && !phone.equals(normalizePhone(request.getPhone()))
+                && joinRequestRepository.existsByPhoneAndOrganizationId(phone, request.getOrganizationId())) {
+            throw new IllegalStateException("This phone number already has a registration request in this organization.");
+        }
+    }
+
+    /**
+     * Keeps the member account in step with the corrected details. When the account was created
+     * with the phone number as its login and that number is being replaced, the username follows —
+     * otherwise the member would sign in with a number that no longer exists.
+     */
+    private void updateAccountContacts(String oldLogin, String oldPhone, String email, String phone) {
+        if (oldLogin == null) {
+            return;
+        }
+        userRepository.findByUsername(oldLogin).ifPresent(user -> {
+            if (email != null) {
+                userContacts.setEmail(user, email);
+            }
+            if (phone != null) {
+                userContacts.setPhone(user, phone);
+            }
+            boolean phoneWasTheLogin = email == null && oldPhone != null && oldPhone.equals(oldLogin);
+            if (phoneWasTheLogin && phone != null && !phone.equals(oldPhone)) {
+                userContacts.validateUsername(phone, user.getId());
+                user.setUsername(phone);
+                log.info("Login of user {} moved from {} to {}", user.getId(),
+                        PhoneUtils.mask(oldPhone), PhoneUtils.mask(phone));
+            }
+            userRepository.save(user);
+        });
+    }
+
+    /** The request's login identifier, or {@code null} when it has neither an email nor a phone. */
+    private String loginIdentifierOrNull(JoinRequest request) {
+        String email = normalizeEmail(request.getEmail());
+        return email != null ? email : normalizePhone(request.getPhone());
+    }
+
+    /** E.164 form of a typed number, using the tenant's default country code; null when unusable. */
+    private String toE164(String rawPhone) {
+        if (rawPhone == null || rawPhone.isBlank()) {
+            return null;
+        }
+        String phone = PhoneUtils.toE164(rawPhone, wahaSettings.effective().getDefaultCountryCode());
+        if (phone == null) {
+            throw new IllegalArgumentException("Enter a valid phone number including its country code");
+        }
+        return phone;
     }
 
     /**

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mosque.crm.dto.JoinRequestCreateDTO;
+import com.mosque.crm.dto.JoinRequestContactDTO;
 import com.mosque.crm.dto.JoinRequestDTO;
 import com.mosque.crm.dto.JoinRequestReviewDTO;
 import com.mosque.crm.service.JoinRequestService;
@@ -183,6 +184,37 @@ public class JoinRequestController {
             Map<String, String> error = new HashMap<>();
             error.put("error", e.getMessage());
             return ResponseEntity.notFound().build();
+        } catch (IllegalStateException e) {
+            Map<String, String> error = new HashMap<>();
+            error.put("error", e.getMessage());
+            return ResponseEntity.status(409).body(error);
+        }
+    }
+
+    /**
+     * Admin — correct the applicant's email address and/or phone number.
+     *
+     * The number on a request is what the approval message is sent to, so a wrong country code
+     * must be fixable here instead of in the database. The member record and the account that
+     * approval created are updated in the same call.
+     */
+    @PutMapping("/{id}/contact")
+    public ResponseEntity<?> updateContact(@PathVariable Long id, @RequestBody JoinRequestContactDTO dto) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String requestedBy = authentication != null ? authentication.getName() : "unknown";
+        try {
+            joinRequestService.getById(id);
+        } catch (IllegalArgumentException e) {
+            Map<String, String> error = new HashMap<>();
+            error.put("error", e.getMessage());
+            return ResponseEntity.notFound().build();
+        }
+        try {
+            return ResponseEntity.ok(joinRequestService.updateContact(id, dto, requestedBy));
+        } catch (IllegalArgumentException e) {
+            Map<String, String> error = new HashMap<>();
+            error.put("error", e.getMessage());
+            return ResponseEntity.badRequest().body(error);
         } catch (IllegalStateException e) {
             Map<String, String> error = new HashMap<>();
             error.put("error", e.getMessage());

@@ -92,6 +92,14 @@ fresh set-password token, so it works even when the original link has expired, a
 stored outcome with the new one. Approving a request returns the same tracking fields in the response,
 so the confirmation toast can say straight away whether the applicant was actually messaged.
 
+**Correcting the contact details.** The message goes to the phone/email stored on the request, so a
+typo (a national number with the wrong country code being the usual one) is fixed with **Edit contact**
+on the request (`PUT /join-requests/{id}/contact`): the number is normalized to E.164 using the
+tenant's `WAHA_DEFAULT_COUNTRY_CODE`, and the same values are written to the member record and the
+account created at approval. If the account's login *is* the phone number, the username moves with it.
+The fix belongs in `WAHA_DEFAULT_COUNTRY_CODE` (Settings → WhatsApp) first — an unset value falls back
+to `31` (Netherlands), so every national-format number lands on the wrong country.
+
 Note that `SENT` means *accepted*, not *received*. Whether the recipient's phone got a WhatsApp
 message is shown by the delivery receipt — see [docs/WHATSAPP-CHANNELS.md](docs/WHATSAPP-CHANNELS.md).
 

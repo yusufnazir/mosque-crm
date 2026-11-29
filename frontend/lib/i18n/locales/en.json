@@ -2004,7 +2004,18 @@
     "resend_failed": "The message was not sent: {{reason}}",
     "resend_error": "Failed to resend the message. Please try again.",
     "approved_but_not_sent": "Application approved, but no message reached the applicant: {{reason}}. Open the request and use “Resend message”.",
-    "approved_and_queued": "Application approved. The message is queued on WhatsApp and will be sent shortly."
+    "approved_and_queued": "Application approved. The message is queued on WhatsApp and will be sent shortly.",
+    "edit_contact": "Edit contact",
+    "edit_contact_title": "Correct the applicant's contact details",
+    "edit_contact_hint": "The approval message goes to this phone number (WhatsApp) or email address. Saving also updates the member record and the account that approval created.",
+    "edit_contact_email": "Email address",
+    "edit_contact_phone": "Phone number",
+    "edit_contact_save": "Save",
+    "edit_contact_saved": "Contact details updated.",
+    "edit_contact_error": "Could not update the contact details.",
+    "edit_contact_invalid_phone": "Enter a valid phone number, including its country code.",
+    "edit_contact_required": "Provide an email address or a phone number.",
+    "edit_contact_legacy_phone": "The stored number “{{phone}}” is not in international format; pick the country and enter it again."
   },
   "inbox": {
     "title": "Inbox",

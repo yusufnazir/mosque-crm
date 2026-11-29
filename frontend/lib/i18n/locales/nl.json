@@ -2005,7 +2005,18 @@
     "resend_failed": "Het bericht is niet verstuurd: {{reason}}",
     "resend_error": "Het opnieuw versturen van het bericht is mislukt. Probeer het opnieuw.",
     "approved_but_not_sent": "Aanvraag goedgekeurd, maar er is geen bericht bij de aanvrager aangekomen: {{reason}}. Open de aanvraag en gebruik ‘Bericht opnieuw versturen’.",
-    "approved_and_queued": "Aanvraag goedgekeurd. Het bericht staat in de WhatsApp-wachtrij en wordt binnenkort verstuurd."
+    "approved_and_queued": "Aanvraag goedgekeurd. Het bericht staat in de WhatsApp-wachtrij en wordt binnenkort verstuurd.",
+    "edit_contact": "Contactgegevens wijzigen",
+    "edit_contact_title": "Contactgegevens van de aanvrager corrigeren",
+    "edit_contact_hint": "Het goedkeuringsbericht gaat naar dit telefoonnummer (WhatsApp) of e-mailadres. Opslaan werkt ook het ledenrecord en het aangemaakte account bij.",
+    "edit_contact_email": "E-mailadres",
+    "edit_contact_phone": "Telefoonnummer",
+    "edit_contact_save": "Opslaan",
+    "edit_contact_saved": "Contactgegevens bijgewerkt.",
+    "edit_contact_error": "Het bijwerken van de contactgegevens is mislukt.",
+    "edit_contact_invalid_phone": "Voer een geldig telefoonnummer in, inclusief landcode.",
+    "edit_contact_required": "Geef een e-mailadres of een telefoonnummer op.",
+    "edit_contact_legacy_phone": "Het opgeslagen nummer ‘{{phone}}’ staat niet in internationaal formaat; kies het land en voer het opnieuw in."
   },
   "inbox": {
     "title": "Postvak In",

@@ -9,8 +9,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.mosque.crm.config.WahaProperties;
+import com.mosque.crm.dto.JoinRequestContactDTO;
 import com.mosque.crm.entity.JoinRequest;
 import com.mosque.crm.entity.Organization;
+import com.mosque.crm.entity.Person;
 import com.mosque.crm.entity.User;
 import com.mosque.crm.repository.JoinRequestRepository;
 import com.mosque.crm.repository.MembershipTermsVersionRepository;
@@ -22,12 +25,14 @@ import com.mosque.crm.repository.UserMemberLinkRepository;
 import com.mosque.crm.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 /**
  * Approving or resending must record what happened to the message, otherwise an admin has no way
@@ -52,7 +57,77 @@ class JoinRequestServiceMessageTrackingTest {
     @Mock private UserContactService userContacts;
     @Mock private MessageTemplateService messageTemplateService;
     @Mock private MemberGuideService memberGuideService;
+    @Mock private WahaSettingsService wahaSettings;
     @InjectMocks private JoinRequestService service;
+
+    /**
+     * A number typed without a country code is corrected against the tenant's default country
+     * code and pushed to the request, the member record and the account in one go.
+     */
+    @Test
+    void correctingThePhoneUpdatesRequestMemberAndAccount() {
+        JoinRequest request = approvedCandidate();
+        request.setPhone("0 12 345 678");
+        request.setPersonId(5L);
+        Person person = new Person();
+        person.setId(5L);
+        User user = new User();
+        user.setId(12L);
+        user.setUsername("member@example.com");
+        when(joinRequestRepository.findById(1L)).thenReturn(Optional.of(request));
+        when(personRepository.findById(5L)).thenReturn(Optional.of(person));
+        when(userRepository.findByUsername("member@example.com")).thenReturn(Optional.of(user));
+        WahaProperties settings = new WahaProperties();
+        settings.setDefaultCountryCode("597");
+        when(wahaSettings.effective()).thenReturn(settings);
+        JoinRequestContactDTO dto = new JoinRequestContactDTO();
+        dto.setEmail("member@example.com");
+        dto.setPhone("0 887 7600");
+
+        service.updateContact(1L, dto, "admin");
+
+        assertThat(request.getPhone()).isEqualTo("+5978877600");
+        assertThat(person.getPhone()).isEqualTo("+5978877600");
+        verify(userContacts).setPhone(user, "+5978877600");
+        verify(userContacts).setEmail(user, "member@example.com");
+    }
+
+    /**
+     * When the account was created with the phone number as its login, replacing the number must
+     * move the username too — otherwise the member signs in with a number that no longer exists.
+     */
+    @Test
+    void replacingTheNumberAlsoMovesAPhoneBasedLogin() {
+        JoinRequest request = approvedCandidate();
+        request.setEmail(null);
+        request.setPhone("+5978877600");
+        when(joinRequestRepository.findById(1L)).thenReturn(Optional.of(request));
+        User user = new User();
+        user.setId(12L);
+        user.setUsername("+5978877600");
+        when(userRepository.findByUsername("+5978877600")).thenReturn(Optional.of(user));
+        WahaProperties settings = new WahaProperties();
+        settings.setDefaultCountryCode("597");
+        when(wahaSettings.effective()).thenReturn(settings);
+        JoinRequestContactDTO dto = new JoinRequestContactDTO();
+        dto.setPhone("+5977001234");
+
+        service.updateContact(1L, dto, "admin");
+
+        assertThat(request.getPhone()).isEqualTo("+5977001234");
+        assertThat(user.getUsername()).isEqualTo("+5977001234");
+        verify(userContacts).validateUsername("+5977001234", 12L);
+    }
+
+    @Test
+    void aNumberWithoutAnyContactIsRejected() {
+        JoinRequest request = approvedCandidate();
+        when(joinRequestRepository.findById(1L)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.updateContact(1L, new JoinRequestContactDTO(), "admin"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("email address or a phone number");
+    }
 
     @Test
     void approvalRecordsTheQueuedWhatsAppMessage() {

@@ -99,6 +99,13 @@ export const joinRequestApi = {
   resendMessage: (id: number) =>
     ApiClient.post<JoinRequestDTO>(`/join-requests/${id}/resend-message`, {}),
 
+  /**
+   * Admin — correct the applicant's email and/or phone. The approval message is sent to the
+   * phone stored on the request, so this is where a wrong country code gets fixed.
+   */
+  updateContact: (id: number, data: { email?: string; phone?: string }) =>
+    ApiClient.put<JoinRequestDTO>(`/join-requests/${id}/contact`, data),
+
   /** Admin — delete a join request. */
   remove: (id: number) =>
     ApiClient.delete(`/join-requests/${id}`),
