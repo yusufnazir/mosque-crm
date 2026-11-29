@@ -8,6 +8,7 @@ import { joinRequestApi, JoinRequestDTO } from '@/lib/joinRequestApi';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import ToastNotification from '@/components/ToastNotification';
 import CountrySelectWithFlags from '@/components/CountrySelectWithFlags';
+import { ackLabel } from '@/lib/whatsappAck';
 import PhoneInput, { isValidPhoneNumber, parsePhoneNumber } from 'react-phone-number-input';
 import type { Country } from 'react-phone-number-input';
 import Link from 'next/link';
@@ -365,6 +366,12 @@ export default function MemberRequestDetailPage() {
           {request.messageStatus === 'SENT' && request.messageChannel === 'WHATSAPP' && (
             <p className="mt-3 text-sm text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
               {t('member_requests.message_sent_whatsapp_hint')}
+              {(() => {
+                const ack = ackLabel(request.messageAck);
+                return ack ? (
+                  <span className="block mt-1 font-medium">{t(ack.key)}</span>
+                ) : null;
+              })()}
             </p>
           )}
 

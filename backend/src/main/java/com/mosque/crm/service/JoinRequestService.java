@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -39,6 +40,7 @@ import com.mosque.crm.repository.PersonRepository;
 import com.mosque.crm.repository.RoleRepository;
 import com.mosque.crm.repository.UserMemberLinkRepository;
 import com.mosque.crm.repository.UserRepository;
+import com.mosque.crm.repository.WhatsAppOutboundRepository;
 import com.mosque.crm.util.PhoneUtils;
 
 @Service
@@ -65,6 +67,7 @@ public class JoinRequestService {
     private final MessageTemplateService messageTemplateService;
     private final MemberGuideService memberGuideService;
     private final WahaSettingsService wahaSettings;
+    private final WhatsAppOutboundRepository whatsAppOutboundRepository;
 
     public JoinRequestService(
             JoinRequestRepository joinRequestRepository,
@@ -83,7 +86,8 @@ public class JoinRequestService {
             UserContactService userContacts,
             MessageTemplateService messageTemplateService,
             MemberGuideService memberGuideService,
-            WahaSettingsService wahaSettings) {
+            WahaSettingsService wahaSettings,
+            WhatsAppOutboundRepository whatsAppOutboundRepository) {
         this.joinRequestRepository = joinRequestRepository;
         this.organizationRepository = organizationRepository;
         this.personRepository = personRepository;
@@ -101,6 +105,7 @@ public class JoinRequestService {
         this.messageTemplateService = messageTemplateService;
         this.memberGuideService = memberGuideService;
         this.wahaSettings = wahaSettings;
+        this.whatsAppOutboundRepository = whatsAppOutboundRepository;
     }
 
     /**
@@ -252,13 +257,11 @@ public class JoinRequestService {
     }
 
     public List<JoinRequestDTO> getAll() {
-        return joinRequestRepository.findAllByOrderBySubmittedAtDesc()
-                .stream().map(this::toDTO).collect(Collectors.toList());
+        return toDTOs(joinRequestRepository.findAllByOrderBySubmittedAtDesc());
     }
 
     public List<JoinRequestDTO> getByStatus(String status) {
-        return joinRequestRepository.findByStatusOrderBySubmittedAtDesc(status)
-                .stream().map(this::toDTO).collect(Collectors.toList());
+        return toDTOs(joinRequestRepository.findByStatusOrderBySubmittedAtDesc(status));
     }
 
     public long getPendingCount() {
@@ -835,6 +838,36 @@ public class JoinRequestService {
     }
 
     private JoinRequestDTO toDTO(JoinRequest r) {
+        return toDTO(r, outboundMessageFor(r));
+    }
+
+    /** The stored outcome is only the starting point: the outbox row knows what happened next. */
+    private com.mosque.crm.entity.WhatsAppOutboundMessage outboundMessageFor(JoinRequest r) {
+        Long outboundId = r.getMessageOutboundId();
+        return outboundId == null ? null : whatsAppOutboundRepository.findById(outboundId).orElse(null);
+    }
+
+    private List<JoinRequestDTO> toDTOs(List<JoinRequest> requests) {
+        List<Long> outboundIds = requests.stream()
+                .map(JoinRequest::getMessageOutboundId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Long, com.mosque.crm.entity.WhatsAppOutboundMessage> rows = outboundIds.isEmpty()
+                ? Map.of()
+                : whatsAppOutboundRepository.findAllById(outboundIds).stream()
+                        .collect(Collectors.toMap(com.mosque.crm.entity.WhatsAppOutboundMessage::getId, row -> row));
+        return requests.stream()
+                .map(request -> toDTO(request, rows.get(request.getMessageOutboundId())))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Fills the DTO with the request plus — when it went out over WhatsApp — the current state of
+     * that outbox row, so a queued message stops looking queued once it was sent, failed or was
+     * cancelled.
+     */
+    private JoinRequestDTO toDTO(JoinRequest r, com.mosque.crm.entity.WhatsAppOutboundMessage outbound) {
         JoinRequestDTO dto = new JoinRequestDTO();
         dto.setId(r.getId());
         dto.setOrganizationId(r.getOrganizationId());
@@ -864,6 +897,36 @@ public class JoinRequestService {
         dto.setMessageOutboundId(r.getMessageOutboundId());
         dto.setMessageError(r.getMessageError());
         dto.setMessageAt(r.getMessageAt());
+        applyOutboundState(dto, outbound);
         return dto;
+    }
+
+    /**
+     * Replaces the recorded outcome with the outbox row's current state.
+     *
+     * The recorded status is the outcome of queueing; the row keeps changing afterwards (the
+     * dispatcher sends it, a WAHA error fails it, an admin cancels it), so showing the stored value
+     * would leave a delivered message marked "queued" forever.
+     */
+    private void applyOutboundState(JoinRequestDTO dto,
+                                    com.mosque.crm.entity.WhatsAppOutboundMessage outbound) {
+        if (outbound == null) {
+            return;
+        }
+        String status = outbound.getStatus();
+        if (com.mosque.crm.entity.WhatsAppOutboundMessage.Status.SENT.equals(status)) {
+            dto.setMessageStatus(JoinRequest.MessageStatus.SENT);
+        } else if (com.mosque.crm.entity.WhatsAppOutboundMessage.Status.FAILED.equals(status)
+                || com.mosque.crm.entity.WhatsAppOutboundMessage.Status.CANCELLED.equals(status)
+                || com.mosque.crm.entity.WhatsAppOutboundMessage.Status.SKIPPED.equals(status)) {
+            dto.setMessageStatus(JoinRequest.MessageStatus.NOT_SENT);
+            if (outbound.getLastError() != null && !outbound.getLastError().isBlank()) {
+                dto.setMessageError(outbound.getLastError());
+            }
+        } else {
+            dto.setMessageStatus(JoinRequest.MessageStatus.QUEUED);
+        }
+        dto.setMessageAck(outbound.getAck());
+        dto.setMessageAckName(outbound.getAckName());
     }
 }

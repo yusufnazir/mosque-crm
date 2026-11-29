@@ -35,6 +35,9 @@ export interface JoinRequestDTO {
   /** Why nothing was sent, or the last delivery error. */
   messageError?: string | null;
   messageAt?: string | null;
+  /** Live WhatsApp receipt of the outbox row (0 pending, 1 server, 2 device, 3 read, -1 error). */
+  messageAck?: number | null;
+  messageAckName?: string | null;
 }
 
 export interface JoinRequestCreateDTO {

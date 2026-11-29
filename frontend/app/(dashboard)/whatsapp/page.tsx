@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import ToastNotification from '@/components/ToastNotification';
 import { parseApiErrorBody } from '@/lib/api';
+import { ackLabel } from '@/lib/whatsappAck';
 import {
   whatsappApi,
   type PageResponse,
@@ -29,21 +30,6 @@ const STATUS_STYLES: Record<string, string> = {
 };
 
 const PAGE_SIZE = 20;
-
-/** WAHA receipt → label and colour. 0 pending, 1 server, 2 device, 3 read, -1 error. */
-const ACK_LABELS: { key: string; style: string }[] = [
-  { key: 'whatsapp.ack_error', style: 'text-red-600' },
-  { key: 'whatsapp.ack_pending', style: 'text-amber-600' },
-  { key: 'whatsapp.ack_server', style: 'text-gray-400' },
-  { key: 'whatsapp.ack_device', style: 'text-emerald-600' },
-  { key: 'whatsapp.ack_read', style: 'text-emerald-700 font-semibold' },
-];
-
-function ackLabel(ack?: number | null): { key: string; style: string } | null {
-  if (ack === null || ack === undefined) return null;
-  if (ack < 0) return ACK_LABELS[0];
-  return ACK_LABELS[Math.min(ack, 3) + 1];
-}
 
 /** Total skipped recipients of an enqueue result (the counters are always present, the list may be capped). */
 function skippedTotalOf(result: WhatsAppEnqueueResultDTO): number {

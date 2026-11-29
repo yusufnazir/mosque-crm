@@ -11,10 +11,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.mosque.crm.config.WahaProperties;
 import com.mosque.crm.dto.JoinRequestContactDTO;
+import com.mosque.crm.dto.JoinRequestDTO;
 import com.mosque.crm.entity.JoinRequest;
 import com.mosque.crm.entity.Organization;
 import com.mosque.crm.entity.Person;
 import com.mosque.crm.entity.User;
+import com.mosque.crm.entity.WhatsAppOutboundMessage;
 import com.mosque.crm.repository.JoinRequestRepository;
 import com.mosque.crm.repository.MembershipTermsVersionRepository;
 import com.mosque.crm.repository.OrganizationRepository;
@@ -23,6 +25,7 @@ import com.mosque.crm.repository.PersonRepository;
 import com.mosque.crm.repository.RoleRepository;
 import com.mosque.crm.repository.UserMemberLinkRepository;
 import com.mosque.crm.repository.UserRepository;
+import com.mosque.crm.repository.WhatsAppOutboundRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,7 +61,54 @@ class JoinRequestServiceMessageTrackingTest {
     @Mock private MessageTemplateService messageTemplateService;
     @Mock private MemberGuideService memberGuideService;
     @Mock private WahaSettingsService wahaSettings;
+    @Mock private WhatsAppOutboundRepository whatsAppOutboundRepository;
     @InjectMocks private JoinRequestService service;
+
+    /**
+     * The card must follow the outbox row: a row the dispatcher already sent reads as sent, not as
+     * queued, and carries its WhatsApp receipt.
+     */
+    @Test
+    void aSentOutboxRowOverridesTheQueuedStatus() {
+        JoinRequest request = approvedCandidate();
+        request.setStatus(JoinRequest.Status.APPROVED.name());
+        request.setMessageChannel(JoinRequest.MessageChannel.WHATSAPP);
+        request.setMessageStatus(JoinRequest.MessageStatus.QUEUED);
+        request.setMessageOutboundId(77L);
+        WhatsAppOutboundMessage row = new WhatsAppOutboundMessage();
+        row.setId(77L);
+        row.setStatus(WhatsAppOutboundMessage.Status.SENT);
+        row.setAck(WhatsAppOutboundMessage.Ack.DEVICE);
+        row.setAckName("DEVICE");
+        when(joinRequestRepository.findById(1L)).thenReturn(Optional.of(request));
+        when(whatsAppOutboundRepository.findById(77L)).thenReturn(Optional.of(row));
+
+        JoinRequestDTO dto = service.getById(1L);
+
+        assertThat(dto.getMessageStatus()).isEqualTo(JoinRequest.MessageStatus.SENT);
+        assertThat(dto.getMessageAck()).isEqualTo(WhatsAppOutboundMessage.Ack.DEVICE);
+        assertThat(dto.getMessageAckName()).isEqualTo("DEVICE");
+    }
+
+    @Test
+    void aFailedOutboxRowReadsAsNotSentWithItsError() {
+        JoinRequest request = approvedCandidate();
+        request.setStatus(JoinRequest.Status.APPROVED.name());
+        request.setMessageChannel(JoinRequest.MessageChannel.WHATSAPP);
+        request.setMessageStatus(JoinRequest.MessageStatus.QUEUED);
+        request.setMessageOutboundId(77L);
+        WhatsAppOutboundMessage row = new WhatsAppOutboundMessage();
+        row.setId(77L);
+        row.setStatus(WhatsAppOutboundMessage.Status.FAILED);
+        row.setLastError("WAHA sendFile failed with HTTP 500");
+        when(joinRequestRepository.findById(1L)).thenReturn(Optional.of(request));
+        when(whatsAppOutboundRepository.findById(77L)).thenReturn(Optional.of(row));
+
+        JoinRequestDTO dto = service.getById(1L);
+
+        assertThat(dto.getMessageStatus()).isEqualTo(JoinRequest.MessageStatus.NOT_SENT);
+        assertThat(dto.getMessageError()).contains("HTTP 500");
+    }
 
     /**
      * A number typed without a country code is corrected against the tenant's default country

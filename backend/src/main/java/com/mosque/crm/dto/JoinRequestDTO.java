@@ -43,6 +43,12 @@ public class JoinRequestDTO {
     /** Why nothing was sent, or the last delivery error. */
     private String messageError;
     private LocalDateTime messageAt;
+    /**
+     * Live WhatsApp receipt of that outbox row (0 pending … 3 read, -1 error), so the request shows
+     * whether the message reached the phone instead of only that it was accepted.
+     */
+    private Integer messageAck;
+    private String messageAckName;
 
     public JoinRequestDTO() {}
 
@@ -129,6 +135,12 @@ public class JoinRequestDTO {
 
     public LocalDateTime getMessageAt() { return messageAt; }
     public void setMessageAt(LocalDateTime messageAt) { this.messageAt = messageAt; }
+
+    public Integer getMessageAck() { return messageAck; }
+    public void setMessageAck(Integer messageAck) { this.messageAck = messageAck; }
+
+    public String getMessageAckName() { return messageAckName; }
+    public void setMessageAckName(String messageAckName) { this.messageAckName = messageAckName; }
 
     public LocalDateTime getTermsAcceptedAt() { return termsAcceptedAt; }
     public void setTermsAcceptedAt(LocalDateTime termsAcceptedAt) { this.termsAcceptedAt = termsAcceptedAt; }
