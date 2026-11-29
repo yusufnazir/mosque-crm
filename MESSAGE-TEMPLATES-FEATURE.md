@@ -103,11 +103,20 @@ to `31` (Netherlands), so every national-format number lands on the wrong countr
 Note that `SENT` means *accepted*, not *received*. Whether the recipient's phone got a WhatsApp
 message is shown by the delivery receipt — see [docs/WHATSAPP-CHANNELS.md](docs/WHATSAPP-CHANNELS.md).
 
-A message can also be delivered *incomplete*: the mail service may refuse a payload that carries the
-guide PDF, in which case the send is retried without it (so the message is never lost). That no longer
-happens silently — the caveat is stored in `message_error` and shown on the request as an amber warning
-("Sent without the attachment(s)…"), and the test send reports it too. If the guide PDF itself cannot
-be generated, the same warning appears and an error is logged.
+A message can also be delivered *incomplete*. The mail service has two endpoints: `register-mail`
+takes JSON and **silently ignores** any `attachments` array, while `send-with-attachments` takes
+multipart form data (`message` JSON part + repeated `files` parts). Only the second one carries a
+document, so [EmailService](backend/src/main/java/com/mosque/crm/service/EmailService.java) uses it
+whenever a message has attachments. Its limits are checked first (`text` ≤ 32,000 characters,
+subject ≤ 250, 40 files, 8 MB total, `application/pdf`/zip/csv/txt/xlsx/xls/xml), and when a document
+cannot travel the message still goes out with a recorded caveat instead of failing — stored in
+`message_error` and shown on the request as an amber warning ("Sent without the attachment(s)…"), and
+reported by the test send. A 502 is *not* retried without the attachment (the message may already
+have been sent); it surfaces as a failure instead. If the guide PDF itself cannot be generated, the
+same warning appears and an error is logged.
+
+WhatsApp is unaffected by any of this: the guide (and the terms, merged into one PDF) is stored on the
+outbox row and sent with WAHA `sendFile`, so it is a document, not a caption.
 
 ## Test send
 

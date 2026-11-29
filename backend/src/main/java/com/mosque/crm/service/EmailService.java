@@ -11,6 +11,7 @@ import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.ui.freemarker.FreeMarkerTemplateUtils;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
@@ -31,6 +34,21 @@ import freemarker.template.Template;
 public class EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
+
+    private static final String REGISTER_MAIL_PATH = "/rest/v1/api/register-mail";
+    /** The only endpoint that carries documents; {@code register-mail} ignores attachments. */
+    private static final String ATTACHMENT_MAIL_PATH = "/rest/v1/api/send-with-attachments";
+
+    /** Limits of the mail service's attachment endpoint. */
+    private static final int MAX_ATTACHMENTS = 40;
+    private static final long MAX_ATTACHMENT_BYTES = 8L * 1024 * 1024;
+    private static final int MAX_BODY_CHARS = 32_000;
+    private static final int MAX_SUBJECT_CHARS = 250;
+    private static final java.util.regex.Pattern ATTACHMENT_FILENAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9_. -]{0,149}");
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
 
     private final ConfigurationService configurationService;
     private final RestTemplate restTemplate;
@@ -661,13 +679,12 @@ public class EmailService {
         }
     }
 
-    /**
-     * What happened to one outgoing email.
+    /** What happened to one outgoing email.
      *
      * @param sent              the mail service accepted the message
-     * @param attachmentsDropped it was accepted only after the attachments were removed, because the
-     *                           mail service refused the payload that carried them
-     * @param reason             why it was not sent (null when it was)
+     * @param attachmentsDropped it was accepted only without its attachments, because the mail
+     *                           service refused the payload that carried them
+     * @param reason             why it was not sent, or why it went out without the attachments
      */
     public record EmailDelivery(boolean sent, boolean attachmentsDropped, String reason) {
 
@@ -683,10 +700,10 @@ public class EmailService {
     /**
      * Sends an already-rendered HTML email, optionally with attachments.
      *
-     * Attachment support depends on the configured mail service; when the service rejects a
-     * payload that carries attachments, the email is retried once WITHOUT them so the message
-     * itself is never lost — and the caller is told, so "sent, but without the guide" can be shown
-     * instead of silently pretending the attachment went out.
+     * The mail service has two endpoints: {@code register-mail} takes JSON and <b>ignores</b> any
+     * attachment array, while {@code send-with-attachments} takes multipart form data. A document
+     * therefore only travels when the multipart endpoint is used — that is the difference between
+     * "the member got the guide" and "the member was told there is an attachment that is not there".
      *
      * @param toEmail    recipient address
      * @param subject    email subject
@@ -710,62 +727,190 @@ public class EmailService {
             return EmailDelivery.failed("No mail server is configured");
         }
 
+        boolean hasAttachments = attachments != null && !attachments.isEmpty();
+        if (!hasAttachments) {
+            return postMail(host, plainPayload(toEmail, subject, bodyHtml))
+                    ? EmailDelivery.ok()
+                    : EmailDelivery.failed("The mail service did not accept the message");
+        }
+
+        String skipReason = attachmentPrecheck(subject, bodyHtml, attachments);
+        if (skipReason != null) {
+            return withoutAttachments(host, toEmail, subject, bodyHtml, skipReason);
+        }
+
+        AttachmentSend attempt = postAttachmentMail(host, toEmail, subject, bodyHtml, attachments);
+        if (attempt == AttachmentSend.SENT) {
+            return EmailDelivery.ok();
+        }
+        if (attempt == AttachmentSend.REJECTED) {
+            return withoutAttachments(host, toEmail, subject, bodyHtml,
+                    "The mail service refused the attachment(s), so the message went out without them");
+        }
+        // The mail service may have sent it before failing to answer — retrying without the
+        // attachment would put a second copy in the member's inbox, so report the failure instead.
+        return EmailDelivery.failed(
+                "The mail service could not confirm sending the message with its attachment(s)");
+    }
+
+    /** Sends the message again without attachments, and says so. */
+    private EmailDelivery withoutAttachments(String host, String toEmail, String subject, String bodyHtml,
+                                             String reason) {
+        log.warn("Mail to {} goes out without its attachment(s): {}", toEmail, reason);
+        if (postMail(host, plainPayload(toEmail, subject, bodyHtml))) {
+            return new EmailDelivery(true, true, reason);
+        }
+        return EmailDelivery.failed("The mail service did not accept the message");
+    }
+
+    private Map<String, Object> plainPayload(String toEmail, String subject, String bodyHtml) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("to", Arrays.asList(toEmail));
         payload.put("subject", subject);
         payload.put("text", bodyHtml);
         payload.put("projectId", configurationService.getMailServerProjectUuid());
-
-        boolean hasAttachments = attachments != null && !attachments.isEmpty();
-        if (hasAttachments) {
-            payload.put("attachments", buildAttachmentPayload(attachments));
-        }
-
-        if (postMail(host, payload)) {
-            return EmailDelivery.ok();
-        }
-        if (!hasAttachments) {
-            return EmailDelivery.failed("The mail service did not accept the message");
-        }
-
-        log.warn("Mail service rejected the message to {} with {} attachment(s); retrying without attachments",
-                toEmail, attachments.size());
-        payload.remove("attachments");
-        if (postMail(host, payload)) {
-            return new EmailDelivery(true, true,
-                    "The mail service refused the attachment(s), so the message went out without them");
-        }
-        return EmailDelivery.failed("The mail service did not accept the message");
+        return payload;
     }
 
-    private List<Map<String, Object>> buildAttachmentPayload(List<EmailAttachment> attachments) {
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (EmailAttachment attachment : attachments) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("filename", attachment.getFilename());
-            item.put("contentType", attachment.getContentType());
-            item.put("content", attachment.getBase64Content());
-            items.add(item);
+    /**
+     * The attachment endpoint's limits, checked before the call so a document that cannot travel
+     * still produces a message (with a reason the admin can read) instead of an error page.
+     */
+    private String attachmentPrecheck(String subject, String bodyHtml, List<EmailAttachment> attachments) {
+        if (attachments.size() > MAX_ATTACHMENTS) {
+            return "there are more attachments than the mail service accepts (" + MAX_ATTACHMENTS + ")";
         }
-        return items;
+        if (subject != null && subject.length() > MAX_SUBJECT_CHARS) {
+            return "the subject is too long for the attachment endpoint";
+        }
+        if (bodyHtml != null && bodyHtml.length() > MAX_BODY_CHARS) {
+            return "the message body is too long for the attachment endpoint (" + MAX_BODY_CHARS + " characters)";
+        }
+        long total = 0;
+        for (EmailAttachment attachment : attachments) {
+            if (attachment.getFilename() == null || !ATTACHMENT_FILENAME.matcher(attachment.getFilename()).matches()) {
+                return "the attachment name '" + attachment.getFilename() + "' is not accepted by the mail service";
+            }
+            if (decode(attachment) == null) {
+                return "the attachment '" + attachment.getFilename() + "' could not be decoded";
+            }
+            total += decodeLength(attachment);
+        }
+        if (total > MAX_ATTACHMENT_BYTES) {
+            return "the attachments exceed the mail service limit of 8 MB";
+        }
+        return null;
+    }
+
+    /** Posts the message and its documents to {@code send-with-attachments}. */
+    private AttachmentSend postAttachmentMail(String host, String toEmail, String subject, String bodyHtml,
+                                              List<EmailAttachment> attachments) {
+        try {
+            Map<String, Object> message = new LinkedHashMap<>();
+            message.put("projectId", configurationService.getMailServerProjectUuid());
+            message.put("to", toEmail);
+            message.put("subject", subject);
+            message.put("text", bodyHtml);
+
+            HttpHeaders jsonHeaders = new HttpHeaders();
+            jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+            MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+            form.add("message", new HttpEntity<>(JSON.writeValueAsString(message), jsonHeaders));
+
+            for (EmailAttachment attachment : attachments) {
+                byte[] content = decode(attachment);
+                HttpHeaders fileHeaders = new HttpHeaders();
+                fileHeaders.setContentType(MediaType.parseMediaType(attachment.getContentType()));
+                form.add("files", new HttpEntity<>(new NamedByteArrayResource(content, attachment.getFilename()),
+                        fileHeaders));
+            }
+
+            HttpHeaders headers = authHeaders();
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            String endpoint = host + ATTACHMENT_MAIL_PATH;
+            ResponseEntity<String> response = restTemplate.postForEntity(endpoint,
+                    new HttpEntity<>(form, headers), String.class);
+            if (response.getStatusCode().is2xxSuccessful()) {
+                log.info("Email with {} attachment(s) sent to: {}", attachments.size(), toEmail);
+                return AttachmentSend.SENT;
+            }
+            log.warn("Mail service refused the attachment payload for {}: {}", toEmail, response.getStatusCode());
+            return AttachmentSend.FAILED;
+        } catch (org.springframework.web.client.HttpClientErrorException e) {
+            // 400/413 mean the payload was refused before anything was sent, so the message can
+            // still go out without the documents. Any other 4xx is a configuration problem.
+            log.warn("Mail service refused the attachment payload for {}: {} {}", toEmail,
+                    e.getStatusCode(), e.getResponseBodyAsString());
+            int status = e.getStatusCode().value();
+            return status == 400 || status == 413 ? AttachmentSend.REJECTED : AttachmentSend.FAILED;
+        } catch (org.springframework.web.client.HttpServerErrorException e) {
+            log.warn("Mail service could not handle the attachments for {}: {} {}", toEmail,
+                    e.getStatusCode(), e.getResponseBodyAsString());
+            // 503 = the attachment transport is unavailable (e.g. SMTP without TLS/SSL) and
+            // nothing was stored, so the message itself can still be delivered without them.
+            // 502 = the message was stored but sending it failed; retrying could duplicate it.
+            return e.getStatusCode().value() == 503 ? AttachmentSend.REJECTED : AttachmentSend.FAILED;
+        } catch (RestClientException e) {
+            // Transport failure: the request may or may not have reached the service.
+            log.error("Error sending email with attachments to {}: {}", toEmail, e.getMessage());
+            return AttachmentSend.FAILED;
+        } catch (Exception e) {
+            log.error("Could not build the attachment payload for {}: {}", toEmail, e.getMessage());
+            return AttachmentSend.REJECTED;
+        }
+    }
+
+    private enum AttachmentSend { SENT, REJECTED, FAILED }
+
+    /** A byte resource that keeps the file name the mail service stores and shows. */
+    private static final class NamedByteArrayResource extends ByteArrayResource {
+
+        private final String filename;
+
+        private NamedByteArrayResource(byte[] content, String filename) {
+            super(content);
+            this.filename = filename;
+        }
+
+        @Override
+        public String getFilename() {
+            return filename;
+        }
+    }
+
+    private static byte[] decode(EmailAttachment attachment) {
+        try {
+            return Base64.getDecoder().decode(attachment.getBase64Content());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static long decodeLength(EmailAttachment attachment) {
+        String content = attachment.getBase64Content();
+        return content == null ? 0 : (long) content.length() * 3 / 4;
+    }
+
+    /** Basic-auth headers; also the base for the multipart request. */
+    private HttpHeaders authHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        String mailUsername = configurationService.getMailServerUsername();
+        String mailPassword = configurationService.getMailServerPassword();
+        if (mailUsername != null && !mailUsername.isEmpty()
+                && mailPassword != null && !mailPassword.isEmpty()) {
+            String auth = mailUsername + ":" + mailPassword;
+            byte[] encodedAuth = Base64.getEncoder().encode(auth.getBytes(StandardCharsets.UTF_8));
+            headers.set("Authorization", "Basic " + new String(encodedAuth));
+        }
+        return headers;
     }
 
     private boolean postMail(String host, Map<String, Object> payload) {
         try {
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-
-            String mailUsername = configurationService.getMailServerUsername();
-            String mailPassword = configurationService.getMailServerPassword();
-            if (mailUsername != null && !mailUsername.isEmpty()
-                    && mailPassword != null && !mailPassword.isEmpty()) {
-                String auth = mailUsername + ":" + mailPassword;
-                byte[] encodedAuth = Base64.getEncoder().encode(auth.getBytes(StandardCharsets.UTF_8));
-                headers.set("Authorization", "Basic " + new String(encodedAuth));
-            }
-
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(payload, headers);
-            String mailEndpoint = host + "/rest/v1/api/register-mail";
+            HttpEntity<Map<String, Object>> request = new HttpEntity<>(payload, authHeaders());
+            String mailEndpoint = host + REGISTER_MAIL_PATH;
             ResponseEntity<String> response = restTemplate.postForEntity(mailEndpoint, request, String.class);
             HttpStatus status = (HttpStatus) response.getStatusCode();
             if (!status.is2xxSuccessful()) {
