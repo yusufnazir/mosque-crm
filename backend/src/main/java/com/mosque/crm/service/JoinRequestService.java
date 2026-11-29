@@ -528,7 +528,26 @@ public class JoinRequestService {
                     false, language, org.getId(),
                     MessageTemplateDefinitions.JOIN_REQUEST_APPROVED);
         }
+        String linkWarning = developmentLinkWarning(activationUrl);
+        if (linkWarning != null) {
+            delivery.setNote(delivery.getNote() == null ? linkWarning : delivery.getNote() + "; " + linkWarning);
+        }
         recordDecisionMessage(request, delivery, fallback, primaryFailure);
+    }
+
+    /**
+     * A link a member cannot open is worse than a message that admits it: on an unconfigured
+     * installation the set-password URL is built on the local development host.
+     */
+    private static String developmentLinkWarning(String url) {
+        if (url == null) {
+            return null;
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        boolean local = lower.contains("://localhost") || lower.contains(".lvh.me") || lower.contains("://127.0.0.1");
+        return local
+                ? "The set-password link points at a development host — set the platform base domain"
+                : null;
     }
 
     private void sendRejectionMessage(JoinRequest request, Organization org, String language,

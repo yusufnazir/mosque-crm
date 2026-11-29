@@ -180,6 +180,33 @@ class JoinRequestServiceMessageTrackingTest {
     }
 
     @Test
+    void aLinkOnTheDevelopmentHostIsReportedOnTheRequest() {
+        JoinRequest request = approvedCandidate();
+        when(joinRequestRepository.findById(1L)).thenReturn(Optional.of(request));
+        Organization org = new Organization("Example");
+        org.setId(7L);
+        org.setHandle("example");
+        when(organizationRepository.findById(7L)).thenReturn(Optional.of(org));
+        // The unconfigured defaults: http on the local development host.
+        when(configurationService.getFrontendProtocol()).thenReturn("http");
+        when(configurationService.getFrontendBaseDomain()).thenReturn("lvh.me:3002");
+        when(messageLanguageService.resolve(anyLong(), eq(7L))).thenReturn("en");
+        User user = new User();
+        user.setId(12L);
+        user.setUsername("member@example.com");
+        user.setOrganizationId(7L);
+        when(userRepository.findByUsername("member@example.com")).thenReturn(Optional.of(user));
+        MessageTemplateService.DeliveryResult delivery = new MessageTemplateService.DeliveryResult();
+        delivery.setEmailSent(true);
+        when(messageTemplateService.dispatch(anyString(), any(), anyString(), anyString(), any(), any(), any()))
+                .thenReturn(delivery);
+
+        service.approve(1L, "admin");
+
+        assertThat(request.getMessageError()).contains("development host");
+    }
+
+    @Test
     void approvalRecordsTheQueuedWhatsAppMessage() {
         JoinRequest request = approvedCandidate();
         stubCommon(request);
