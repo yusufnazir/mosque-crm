@@ -144,11 +144,46 @@ public class ConfigurationService {
         return getValue("APP_BASE_URL").orElse("http://localhost:3000");
     }
 
+    /**
+     * The domain member-facing links are built on ({@code https://<handle>.<this domain>/...}).
+     *
+     * An explicit {@code APP_FRONTEND_BASE_DOMAIN} wins, then {@code APP_BASE_DOMAIN} — the same
+     * tenant root the login page uses, and editable in Settings. Falling back to the local
+     * development host only happens on a fresh install; in a deployment it would put an unusable
+     * link into an email or WhatsApp message, so it is logged loudly.
+     */
     public String getFrontendBaseDomain() {
-        return getValue("APP_FRONTEND_BASE_DOMAIN").orElse("lvh.me:3002");
+        String configured = trimmed(getValue("APP_FRONTEND_BASE_DOMAIN").orElse(null));
+        if (configured != null) {
+            return configured;
+        }
+        String tenantRoot = trimmed(getValue("APP_BASE_DOMAIN").orElse(null));
+        if (tenantRoot != null) {
+            return tenantRoot;
+        }
+        log.warn("Neither APP_FRONTEND_BASE_DOMAIN nor APP_BASE_DOMAIN is set: member links will point at "
+                + "the local development host. Set one of them in Settings.");
+        return "lvh.me:3002";
     }
 
+    /** {@code https} unless configured otherwise; otherwise the scheme of {@code APP_BASE_URL}. */
     public String getFrontendProtocol() {
-        return getValue("APP_FRONTEND_PROTOCOL").orElse("http");
+        String configured = trimmed(getValue("APP_FRONTEND_PROTOCOL").orElse(null));
+        if (configured != null) {
+            return configured;
+        }
+        String baseUrl = trimmed(getAppBaseUrl());
+        if (baseUrl != null && baseUrl.contains("://")) {
+            return baseUrl.substring(0, baseUrl.indexOf("://"));
+        }
+        return "http";
+    }
+
+    private static String trimmed(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }
