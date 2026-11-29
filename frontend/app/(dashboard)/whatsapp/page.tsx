@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '@/lib/i18n/LanguageContext';
 import { useAuth } from '@/lib/auth/AuthContext';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -146,7 +146,10 @@ export default function WhatsAppPage() {
   const [recipientType, setRecipientType] = useState<'CUSTOM' | 'ACTIVE_MEMBERS' | 'ALL_MEMBERS'>('CUSTOM');
   const [phones, setPhones] = useState('');
   const [profile, setProfile] = useState<'COLD' | 'CONVERSATION'>('COLD');
-  const [countryCode, setCountryCode] = useState('31');
+  // Starts empty: the field is filled from the tenant's configured default country code as soon
+  // as the stats arrive, and never overwritten once the admin has typed in it.
+  const [countryCode, setCountryCode] = useState('');
+  const countryCodeTouched = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [previewSeed, setPreviewSeed] = useState(0);
   const [enqueueResult, setEnqueueResult] = useState<WhatsAppEnqueueResultDTO | null>(null);
@@ -264,6 +267,13 @@ export default function WhatsAppPage() {
   useEffect(() => {
     loadChannels();
   }, [loadChannels]);
+
+  // The compose country code follows the tenant setting until the admin edits it.
+  useEffect(() => {
+    if (!countryCodeTouched.current && stats?.defaultCountryCode) {
+      setCountryCode(stats.defaultCountryCode);
+    }
+  }, [stats?.defaultCountryCode]);
 
   useEffect(() => {
     if (tab === 'queue') loadQueue();
@@ -601,9 +611,12 @@ export default function WhatsAppPage() {
                   </label>
                   <input
                     value={countryCode}
-                    onChange={(event) => setCountryCode(event.target.value)}
+                    onChange={(event) => {
+                      countryCodeTouched.current = true;
+                      setCountryCode(event.target.value);
+                    }}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                    placeholder="31"
+                    placeholder={stats?.defaultCountryCode ?? ''}
                   />
                   <p className="mt-1 text-xs text-gray-500">{t('whatsapp.country_code_hint')}</p>
                 </div>

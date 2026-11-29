@@ -105,6 +105,8 @@ export interface WhatsAppStatsDTO {
   quietHoursStart: number;
   quietHoursEndHour: number;
   timezone: string;
+  /** Country calling code used for numbers typed without one (the compose default). */
+  defaultCountryCode?: string;
   coldDelayMinSeconds: number;
   coldDelayMaxSeconds: number;
   conversationDelayMinSeconds: number;

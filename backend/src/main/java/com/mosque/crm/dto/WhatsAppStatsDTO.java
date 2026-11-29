@@ -32,6 +32,8 @@ public class WhatsAppStatsDTO {
     private int quietHoursEndHour;
 
     private String timezone;
+    /** Country calling code used to normalize numbers typed without one (the compose default). */
+    private String defaultCountryCode;
     private int coldDelayMinSeconds;
     private int coldDelayMaxSeconds;
     private int conversationDelayMinSeconds;
@@ -104,6 +106,9 @@ public class WhatsAppStatsDTO {
 
     public String getTimezone() { return timezone; }
     public void setTimezone(String timezone) { this.timezone = timezone; }
+
+    public String getDefaultCountryCode() { return defaultCountryCode; }
+    public void setDefaultCountryCode(String defaultCountryCode) { this.defaultCountryCode = defaultCountryCode; }
 
     public int getColdDelayMinSeconds() { return coldDelayMinSeconds; }
     public void setColdDelayMinSeconds(int coldDelayMinSeconds) { this.coldDelayMinSeconds = coldDelayMinSeconds; }

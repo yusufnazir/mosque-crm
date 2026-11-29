@@ -196,6 +196,18 @@ class WhatsAppOutboundServiceTest {
         assertThat(message.getAckName()).isEqualTo("SERVER");
     }
 
+    @Test
+    void statsExposesTheConfiguredDefaultCountryCode() {
+        com.mosque.crm.config.WahaProperties settings = new com.mosque.crm.config.WahaProperties();
+        settings.setDefaultCountryCode("597");
+        when(wahaSettings.effective()).thenReturn(settings);
+        when(channelService.list()).thenReturn(java.util.List.of());
+        when(inboundRepository.findAllByOrderByReceivedAtDesc(org.mockito.ArgumentMatchers.any(PageRequest.class)))
+                .thenReturn(java.util.List.of());
+
+        assertThat(service.stats().getDefaultCountryCode()).isEqualTo("597");
+    }
+
     private WhatsAppOutboundMessage message(String status) {
         WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
         message.setId(42L);

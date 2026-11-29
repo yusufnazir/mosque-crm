@@ -578,6 +578,7 @@ public class WhatsAppOutboundService {
         dto.setQuietHoursStart(settings.getQuietHoursStart());
         dto.setQuietHoursEndHour(settings.getQuietHoursEnd());
         dto.setTimezone(settings.getTimezone());
+        dto.setDefaultCountryCode(settings.getDefaultCountryCode());
 
         dto.setColdDelayMinSeconds(settings.getColdDelayMinSeconds());
         dto.setColdDelayMaxSeconds(settings.getColdDelayMaxSeconds());
