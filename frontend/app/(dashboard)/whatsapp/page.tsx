@@ -13,6 +13,7 @@ import {
   type WhatsAppEnqueueResultDTO,
   type WhatsAppMessageDTO,
   type WhatsAppOptOutDTO,
+  type WhatsAppReplyDTO,
   type WhatsAppStatsDTO,
 } from '@/lib/whatsappApi';
 
@@ -159,6 +160,11 @@ export default function WhatsAppPage() {
   const [deleteTarget, setDeleteTarget] = useState<WhatsAppMessageDTO | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Replies (their own paging — the list is unbounded)
+  const [replies, setReplies] = useState<PageResponse<WhatsAppReplyDTO> | null>(null);
+  const [repliesLoading, setRepliesLoading] = useState(false);
+  const [repliesPage, setRepliesPage] = useState(0);
+
   // Opt-outs
   const [optOuts, setOptOuts] = useState<WhatsAppOptOutDTO[]>([]);
   const [newOptOutPhone, setNewOptOutPhone] = useState('');
@@ -221,6 +227,22 @@ export default function WhatsAppPage() {
     }
   }, [page, statusFilter, t]);
 
+  const loadReplies = useCallback(async () => {
+    setRepliesLoading(true);
+    try {
+      const data = await whatsappApi.replies({ page: repliesPage, size: PAGE_SIZE });
+      if (repliesPage > 0 && repliesPage >= data.totalPages) {
+        setRepliesPage(Math.max(0, data.totalPages - 1));
+        return;
+      }
+      setReplies(data);
+    } catch (error) {
+      setToast({ message: extractApiErrorMessage(error, t('whatsapp.replies_error')), type: 'error' });
+    } finally {
+      setRepliesLoading(false);
+    }
+  }, [repliesPage, t]);
+
   const loadOptOuts = useCallback(async () => {
     try {
       setOptOuts(await whatsappApi.optOuts());
@@ -245,8 +267,9 @@ export default function WhatsAppPage() {
 
   useEffect(() => {
     if (tab === 'queue') loadQueue();
+    if (tab === 'replies') loadReplies();
     if (tab === 'optouts') loadOptOuts();
-  }, [tab, loadQueue, loadOptOuts]);
+  }, [tab, loadQueue, loadReplies, loadOptOuts]);
 
   // Re-render three sample variants whenever the template or the shuffle button changes
   useEffect(() => {
@@ -853,32 +876,78 @@ export default function WhatsAppPage() {
 
       {/* Replies */}
       {tab === 'replies' && (
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="mb-4 text-sm text-gray-600">{t('whatsapp.replies_hint')}</p>
-          {!stats || stats.recentReplies.length === 0 ? (
-            <p className="py-8 text-center text-gray-400">{t('whatsapp.replies_empty')}</p>
-          ) : (
-            <ul className="space-y-3">
-              {stats.recentReplies.map((reply) => (
-                <li key={reply.id} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium text-charcoal">
-                      {reply.contactName || reply.fromPhone}
-                    </span>
-                    <span className="text-xs text-gray-500">{reply.fromPhone}</span>
-                    {reply.optOut && (
-                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
-                        {t('whatsapp.optout_badge')}
+        <div className="space-y-3">
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <p className="text-sm text-gray-600">{t('whatsapp.replies_hint')}</p>
+              <div className="ml-auto flex items-center gap-2">
+                {replies && (
+                  <span className="text-sm text-gray-500">
+                    {t('whatsapp.total_count', { count: String(replies.totalElements) })}
+                  </span>
+                )}
+                <button
+                  onClick={loadReplies}
+                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  {t('whatsapp.refresh')}
+                </button>
+              </div>
+            </div>
+            {repliesLoading ? (
+              <div className="flex justify-center py-12">
+                <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-emerald-700" />
+              </div>
+            ) : !replies || replies.content.length === 0 ? (
+              <p className="py-8 text-center text-gray-400">{t('whatsapp.replies_empty')}</p>
+            ) : (
+              <ul className="space-y-3">
+                {replies.content.map((reply) => (
+                  <li key={reply.id} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-charcoal">
+                        {reply.contactName || reply.fromPhone}
                       </span>
-                    )}
-                    <span className="ml-auto text-xs text-gray-400">
-                      {new Date(reply.receivedAt).toLocaleString()}
-                    </span>
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">{reply.body}</p>
-                </li>
-              ))}
-            </ul>
+                      <span className="text-xs text-gray-500">{reply.fromPhone}</span>
+                      {reply.optOut && (
+                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+                          {t('whatsapp.optout_badge')}
+                        </span>
+                      )}
+                      <span className="ml-auto text-xs text-gray-400">
+                        {new Date(reply.receivedAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">{reply.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {replies && replies.totalPages > 1 && (
+            <div className="flex items-center justify-between text-sm text-gray-600">
+              <button
+                onClick={() => setRepliesPage((value) => Math.max(0, value - 1))}
+                disabled={repliesPage === 0}
+                className="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-40"
+              >
+                {t('common.back')}
+              </button>
+              <span>
+                {t('whatsapp.page_of', {
+                  page: String(repliesPage + 1),
+                  total: String(replies.totalPages),
+                })}
+              </span>
+              <button
+                onClick={() => setRepliesPage((value) => value + 1)}
+                disabled={repliesPage + 1 >= replies.totalPages}
+                className="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-40"
+              >
+                {t('whatsapp.next')}
+              </button>
+            </div>
           )}
         </div>
       )}

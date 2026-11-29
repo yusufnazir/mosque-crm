@@ -3174,6 +3174,7 @@
     "status_SKIPPED": "Overgeslagen",
     "replies_hint": "Reacties op het gedeelde WhatsApp-nummer. Een reactie schakelt dat contact naar het kortere gesprekstempo.",
     "replies_empty": "Nog geen reacties.",
+    "replies_error": "Het laden van de reacties is mislukt.",
     "optout_badge": "Afgemeld",
     "optout_add_title": "Afmelding toevoegen",
     "optout_add_hint": "Nummers in deze lijst krijgen nooit meer bericht.",

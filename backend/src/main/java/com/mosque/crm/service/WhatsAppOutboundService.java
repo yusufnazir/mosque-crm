@@ -590,6 +590,19 @@ public class WhatsAppOutboundService {
         return dto;
     }
 
+    // ==================== Replies ====================
+
+    /**
+     * One page of inbound replies, newest first.
+     *
+     * Inbound messages are not tenant-filtered (the numbers are shared), which is why the stats
+     * snapshot and this list show the same rows to every tenant admin.
+     */
+    @Transactional(readOnly = true)
+    public Page<WhatsAppReplyDTO> listReplies(Pageable pageable) {
+        return inboundRepository.findByOrderByReceivedAtDesc(pageable).map(this::toReplyDTO);
+    }
+
     // ==================== Opt-outs ====================
 
     @Transactional(readOnly = true)

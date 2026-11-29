@@ -3173,6 +3173,7 @@
     "status_SKIPPED": "Skipped",
     "replies_hint": "Replies received on the shared WhatsApp number. A reply switches that contact to the shorter conversation pace.",
     "replies_empty": "No replies yet.",
+    "replies_error": "Could not load the replies.",
     "optout_badge": "Opted out",
     "optout_add_title": "Add an opt-out",
     "optout_add_hint": "Numbers listed here are never messaged again.",

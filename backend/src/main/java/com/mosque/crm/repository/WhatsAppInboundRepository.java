@@ -19,6 +19,9 @@ public interface WhatsAppInboundRepository extends JpaRepository<WhatsAppInbound
 
     List<WhatsAppInboundMessage> findAllByOrderByReceivedAtDesc(Pageable pageable);
 
+    /** Paged variant for the Replies tab, which lists more than the stats card's snapshot. */
+    org.springframework.data.domain.Page<WhatsAppInboundMessage> findByOrderByReceivedAtDesc(Pageable pageable);
+
     boolean existsByFromPhoneAndReceivedAtAfter(String fromPhone, LocalDateTime after);
 
     boolean existsByChannelIdAndFromPhoneAndReceivedAtAfter(Long channelId, String fromPhone, LocalDateTime after);

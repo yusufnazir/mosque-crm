@@ -188,6 +188,14 @@ export const whatsappApi = {
     return ApiClient.get<PageResponse<WhatsAppMessageDTO>>(`/whatsapp/messages?${query.toString()}`);
   },
 
+  /** One page of inbound replies, newest first. */
+  replies: (params: { page?: number; size?: number } = {}) => {
+    const query = new URLSearchParams();
+    query.set('page', String(params.page ?? 0));
+    query.set('size', String(params.size ?? 20));
+    return ApiClient.get<PageResponse<WhatsAppReplyDTO>>(`/whatsapp/replies?${query.toString()}`);
+  },
+
   enqueue: (request: WhatsAppEnqueueRequest) =>
     ApiClient.post<WhatsAppEnqueueResultDTO>('/whatsapp/messages', request),
 

@@ -29,6 +29,7 @@ import com.mosque.crm.dto.WhatsAppEnqueueRequest;
 import com.mosque.crm.dto.WhatsAppEnqueueResultDTO;
 import com.mosque.crm.dto.WhatsAppMessageDTO;
 import com.mosque.crm.dto.WhatsAppOptOutDTO;
+import com.mosque.crm.dto.WhatsAppReplyDTO;
 import com.mosque.crm.dto.WhatsAppStatsDTO;
 import com.mosque.crm.dto.WahaSettingsDTO;
 import com.mosque.crm.entity.User;
@@ -402,6 +403,15 @@ public class WhatsAppController {
     @GetMapping("/opt-outs")
     public ResponseEntity<List<WhatsAppOptOutDTO>> optOuts() {
         return ResponseEntity.ok(outboundService.listOptOuts());
+    }
+
+    /** One page of inbound replies (the Replies tab); the stats card shows only the newest few. */
+    @GetMapping("/replies")
+    public ResponseEntity<Page<WhatsAppReplyDTO>> replies(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        return ResponseEntity.ok(outboundService.listReplies(PageRequest.of(Math.max(page, 0), safeSize)));
     }
 
     @PostMapping("/opt-outs")
