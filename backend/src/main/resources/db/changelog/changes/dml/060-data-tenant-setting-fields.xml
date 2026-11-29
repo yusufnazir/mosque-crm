@@ -195,4 +195,18 @@
 		</customChange>
 	</changeSet>
 
+	<!-- Language used for message templates when the recipient has not chosen one.
+	     Without this row the tenant admin has no way to set it and every message falls back to
+	     English (MessageLanguageService.organizationLanguage). -->
+	<changeSet id="a1c2e3f4-0060-4tsf-gg19-tsf-seed-019" author="mosque-crm">
+		<customChange class="com.mosque.crm.liquibase.DataTenantSettingField">
+			<param name="id"><![CDATA[19]]></param>
+			<param name="fieldKey"><![CDATA[DEFAULT_LANGUAGE]]></param>
+			<param name="label"><![CDATA[Default language]]></param>
+			<param name="category"><![CDATA[general]]></param>
+			<param name="tenantEditable"><![CDATA[true]]></param>
+			<param name="displayOrder"><![CDATA[7]]></param>
+		</customChange>
+	</changeSet>
+
 </databaseChangeLog>
