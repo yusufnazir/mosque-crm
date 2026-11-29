@@ -1,5 +1,6 @@
 package com.mosque.crm.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,24 @@ class JoinRequestServiceMessageTrackingTest {
     @Mock private WahaSettingsService wahaSettings;
     @Mock private WhatsAppOutboundRepository whatsAppOutboundRepository;
     @InjectMocks private JoinRequestService service;
+
+    @Test
+    void pendingRequestsWithoutOutboxRowsDoNotThrow() {
+        JoinRequest first = approvedCandidate();
+        first.setStatus(JoinRequest.Status.PENDING.name());
+        first.setMessageOutboundId(null);
+        JoinRequest second = approvedCandidate();
+        second.setId(2L);
+        second.setStatus(JoinRequest.Status.PENDING.name());
+        second.setMessageOutboundId(null);
+        when(joinRequestRepository.findByStatusOrderBySubmittedAtDesc("PENDING"))
+                .thenReturn(List.of(first, second));
+
+        List<JoinRequestDTO> result = service.getByStatus("PENDING");
+
+        assertThat(result).hasSize(2);
+        assertThat(result).allMatch(dto -> dto.getMessageOutboundId() == null);
+    }
 
     /**
      * The card must follow the outbox row: a row the dispatcher already sent reads as sent, not as

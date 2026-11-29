@@ -877,7 +877,10 @@ public class JoinRequestService {
                 : whatsAppOutboundRepository.findAllById(outboundIds).stream()
                         .collect(Collectors.toMap(com.mosque.crm.entity.WhatsAppOutboundMessage::getId, row -> row));
         return requests.stream()
-                .map(request -> toDTO(request, rows.get(request.getMessageOutboundId())))
+                .map(request -> toDTO(request,
+                        request.getMessageOutboundId() == null
+                                ? null
+                                : rows.get(request.getMessageOutboundId())))
                 .collect(Collectors.toList());
     }
 
