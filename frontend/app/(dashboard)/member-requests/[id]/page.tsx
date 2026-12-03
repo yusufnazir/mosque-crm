@@ -9,7 +9,8 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import ToastNotification from '@/components/ToastNotification';
 import CountrySelectWithFlags from '@/components/CountrySelectWithFlags';
 import { ackLabel } from '@/lib/whatsappAck';
-import PhoneInput, { isValidPhoneNumber, parsePhoneNumber } from 'react-phone-number-input';
+import PhoneInput, { parsePhoneNumber } from 'react-phone-number-input';
+import { isValidPhoneNumber } from '@/lib/phoneValidation';
 import type { Country } from 'react-phone-number-input';
 import Link from 'next/link';
 

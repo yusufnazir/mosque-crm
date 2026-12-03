@@ -97,12 +97,13 @@ test.describe('Members — UI CRUD', () => {
     await page.getByRole('button', { name: /update member/i }).click();
     await expect(page.getByText('Please enter a valid phone number for the selected country.')).toBeVisible();
     expect(submitted).toBeUndefined();
-    await page.locator('input[name="phone"]').fill('+5978552222');
+    // Suriname Digicel mobile numbers have eight national digits and must be accepted.
+    await page.locator('input[name="phone"]').fill('+59772155083');
     await page.getByRole('button', { name: /update member/i }).click();
     await expect.poll(() => submitted).toMatchObject({
       accountEnabled: true,
-      phone: '+5978552222',
-      username: '+5978552222',
+      phone: '+59772155083',
+      username: '+59772155083',
     });
   });
 
