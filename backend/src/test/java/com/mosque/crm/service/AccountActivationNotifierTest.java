@@ -1,6 +1,7 @@
 package com.mosque.crm.service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.io.StringReader;
 
@@ -36,6 +37,7 @@ import com.mosque.crm.waha.WahaSessionStatus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -75,13 +77,19 @@ class AccountActivationNotifierTest {
         person.setFirstName("Member");
         person.setLastName("Example");
         when(languages.resolve(12L, 7L)).thenReturn("nl");
-        when(configuration.getAppName()).thenReturn("Test CRM");
         when(configuration.getAppBaseUrl()).thenReturn("http://example.test");
         when(organizationRepository.findById(7L)).thenReturn(Optional.empty());
         when(messageTemplateService.documentsFor(isNull(), anyString(), anyBoolean(), anyBoolean()))
                 .thenReturn(List.of());
-        when(emails.sendWelcomeEmail(eq("member@example.com"), eq("Member"), eq("member@example.com"),
-                eq("Test CRM"), eq("setup-token"), eq("nl"), anyList())).thenReturn(accepted);
+        when(messageTemplateService.isActive(
+                MessageTemplateDefinitions.ACCOUNT_CREATED_EMAIL, null, "nl")).thenReturn(true);
+        when(messageTemplateService.renderEmail(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_EMAIL), isNull(), eq("nl"), anyMap()))
+                .thenReturn(new MessageTemplateService.RenderedEmail("Welcome", "<p>Welcome</p>", "Welcome"));
+        when(emails.sendTemplateEmail(eq("member@example.com"), eq("Welcome"), eq("<p>Welcome</p>"), anyList()))
+                .thenReturn(accepted
+                        ? EmailService.EmailDelivery.ok()
+                        : EmailService.EmailDelivery.failed("nope"));
         if (!accepted) {
             WhatsAppChannel channel = new WhatsAppChannel();
             channel.setId(5L);
@@ -94,13 +102,17 @@ class AccountActivationNotifierTest {
             when(channelService.requireChannel(isNull(), anyString())).thenReturn(channel);
             when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
             when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(queued);
+            when(messageTemplateService.isActive(
+                    MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP, null, "nl")).thenReturn(true);
+            when(messageTemplateService.renderWhatsAppBody(
+                    eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), isNull(), eq("nl"), anyMap()))
+                    .thenReturn("Hallo,\n\nStel uw wachtwoord in via deze link.");
         }
 
         assertThat(notifier.deliverWelcome(person, user, "setup-token", "+5978123456"))
                 .isEqualTo(accepted ? AccountActivationNotifier.Channel.EMAIL : AccountActivationNotifier.Channel.WHATSAPP);
         if (accepted) {
-            verify(emails).sendWelcomeEmail("member@example.com", "Member", "member@example.com",
-                    "Test CRM", "setup-token", "nl", List.of());
+            verify(emails).sendTemplateEmail("member@example.com", "Welcome", "<p>Welcome</p>", List.of());
         } else {
             ArgumentCaptor<WhatsAppEnqueueRequest> request = ArgumentCaptor.forClass(WhatsAppEnqueueRequest.class);
             verify(outboundService).enqueue(request.capture(), isNull());
@@ -133,6 +145,11 @@ class AccountActivationNotifierTest {
         when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
         when(organizationRepository.findById(3L)).thenReturn(Optional.of(organization));
         when(messageTemplateService.documentsFor(organization, "en", true, false)).thenReturn(List.of());
+        when(messageTemplateService.isActive(
+                MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP, organization, "en")).thenReturn(true);
+        when(messageTemplateService.renderWhatsAppBody(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), eq(organization), eq("en"), anyMap()))
+                .thenReturn("Hello,\n\nSet your password with this link.");
         when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
 
         assertThat(notifier.deliverWelcome(person, user, "setup-token", "+5978542222",
@@ -153,14 +170,18 @@ class AccountActivationNotifierTest {
         person.setLastName("Example");
         when(languages.resolve(12L, 3L)).thenReturn("en");
         when(configuration.getAppBaseUrl()).thenReturn("http://example.test");
-        when(configuration.getAppName()).thenReturn("Test CRM");
         when(wahaSettings.effective()).thenReturn(new WahaProperties());
         when(wahaClient.isConfigured()).thenReturn(false);
         when(organizationRepository.findById(3L)).thenReturn(Optional.empty());
         when(messageTemplateService.documentsFor(isNull(), anyString(), anyBoolean(), anyBoolean()))
                 .thenReturn(List.of());
-        when(emails.sendWelcomeEmail(eq("member@example.com"), eq("Member"), eq("member@example.com"),
-                eq("Test CRM"), eq("setup-token"), eq("en"), anyList())).thenReturn(true);
+        when(messageTemplateService.isActive(
+                MessageTemplateDefinitions.ACCOUNT_CREATED_EMAIL, null, "en")).thenReturn(true);
+        when(messageTemplateService.renderEmail(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_EMAIL), isNull(), eq("en"), anyMap()))
+                .thenReturn(new MessageTemplateService.RenderedEmail("Welcome", "<p>Welcome</p>", "Welcome"));
+        when(emails.sendTemplateEmail(eq("member@example.com"), eq("Welcome"), eq("<p>Welcome</p>"), anyList()))
+                .thenReturn(EmailService.EmailDelivery.ok());
 
         assertThat(notifier.deliverWelcome(person, user, "setup-token", "+5978542222",
                 AccountDeliveryChannel.WHATSAPP)).isEqualTo(AccountActivationNotifier.Channel.EMAIL);
@@ -209,16 +230,30 @@ class AccountActivationNotifierTest {
         when(channelService.requireChannel(isNull(), anyString())).thenReturn(channel);
         when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
         when(organizationRepository.findById(3L)).thenReturn(Optional.of(organization));
+        when(messageTemplateService.isActive(
+                MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP, organization, "nl")).thenReturn(true);
+        when(messageTemplateService.renderWhatsAppBody(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), eq(organization), eq("nl"), anyMap()))
+                .thenReturn("rendered account message");
         when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
 
         assertThat(notifier.deliver("Name", "+5978542222", "member", "https://example.invalid/token",
                 false, "nl", 3L)).isEqualTo(AccountActivationNotifier.Channel.WHATSAPP);
 
         ArgumentCaptor<WhatsAppEnqueueRequest> request = ArgumentCaptor.forClass(WhatsAppEnqueueRequest.class);
+        ArgumentCaptor<Map<String, String>> variables = ArgumentCaptor.forClass(Map.class);
         verify(outboundService).enqueue(request.capture(), isNull());
+        verify(messageTemplateService).renderWhatsAppBody(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), eq(organization), eq("nl"), variables.capture());
         assertThat(request.getValue().getChannelId()).isEqualTo(5L);
-        assertThat(request.getValue().getTemplate())
-                .contains("Example heeft een ledenaccount", "Uw gebruikersnaam: member", "https://example.invalid/token");
+        assertThat(request.getValue().getTemplate()).isEqualTo("rendered account message");
+        assertThat(request.getValue().getActivationUrl()).isEqualTo("https://example.invalid/token");
+        assertThat(request.getValue().getAccountUsername()).isEqualTo("member");
+        assertThat(request.getValue().getAccountLanguage()).isEqualTo("nl");
+        assertThat(variables.getValue())
+                .containsEntry("account.username", "member")
+                .containsEntry("activation.url", "https://example.invalid/token")
+                .containsEntry("person.fullName", "Name");
     }
 
     /**
@@ -242,17 +277,26 @@ class AccountActivationNotifierTest {
         when(memberGuideService.attachment(organization, "nl")).thenReturn(
                 new EmailAttachment("ledenhandleiding.pdf", "application/pdf", "JVBERi0="));
         when(memberGuideService.filename("nl")).thenReturn("ledenhandleiding.pdf");
+        when(messageTemplateService.isActive(
+                MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP, organization, "nl")).thenReturn(true);
+        when(messageTemplateService.renderWhatsAppBody(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), eq(organization), eq("nl"), anyMap()))
+                .thenReturn("rendered with guide");
         when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
 
         assertThat(notifier.deliver("Name", "+5978542222", "member", "https://example.invalid/token",
                 false, "nl", 3L)).isEqualTo(AccountActivationNotifier.Channel.WHATSAPP);
 
         ArgumentCaptor<WhatsAppEnqueueRequest> request = ArgumentCaptor.forClass(WhatsAppEnqueueRequest.class);
+        ArgumentCaptor<Map<String, String>> variables = ArgumentCaptor.forClass(Map.class);
         verify(outboundService).enqueue(request.capture(), isNull());
+        verify(messageTemplateService).renderWhatsAppBody(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), eq(organization), eq("nl"), variables.capture());
         assertThat(request.getValue().getMediaFilename()).isEqualTo("ledenhandleiding.pdf");
         assertThat(request.getValue().getMediaMimetype()).isEqualTo("application/pdf");
         assertThat(request.getValue().getMediaBase64()).isEqualTo("JVBERi0=");
-        assertThat(request.getValue().getTemplate()).contains("In de bijlage vindt u de ledenhandleiding");
+        assertThat(variables.getValue().get("documents.note"))
+                .contains("In de bijlage vindt u de ledenhandleiding");
     }
 
     /**
@@ -277,6 +321,11 @@ class AccountActivationNotifierTest {
                 MessageTemplateDefinitions.JOIN_REQUEST_APPROVED, organization, "nl")).thenReturn(
                 new EmailAttachment("ledenhandleiding-en-lidmaatschapsvoorwaarden.pdf", "application/pdf", "JVBERi0="));
         when(memberGuideService.filename("nl")).thenReturn("ledenhandleiding.pdf");
+        when(messageTemplateService.isActive(
+                MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP, organization, "nl")).thenReturn(true);
+        when(messageTemplateService.renderWhatsAppBody(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), eq(organization), eq("nl"), anyMap()))
+                .thenReturn("rendered with guide and terms");
         when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
 
         assertThat(notifier.deliver("Name", "+5978542222", "member", "https://example.invalid/token",
@@ -284,10 +333,13 @@ class AccountActivationNotifierTest {
                 .isEqualTo(AccountActivationNotifier.Channel.WHATSAPP);
 
         ArgumentCaptor<WhatsAppEnqueueRequest> request = ArgumentCaptor.forClass(WhatsAppEnqueueRequest.class);
+        ArgumentCaptor<Map<String, String>> variables = ArgumentCaptor.forClass(Map.class);
         verify(outboundService).enqueue(request.capture(), isNull());
+        verify(messageTemplateService).renderWhatsAppBody(
+                eq(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP), eq(organization), eq("nl"), variables.capture());
         assertThat(request.getValue().getMediaFilename())
                 .isEqualTo("ledenhandleiding-en-lidmaatschapsvoorwaarden.pdf");
-        assertThat(request.getValue().getTemplate()).contains(
-                "In de bijlage vindt u de ledenhandleiding en de lidmaatschapsvoorwaarden");
+        assertThat(variables.getValue().get("documents.note"))
+                .contains("In de bijlage vindt u de ledenhandleiding en de lidmaatschapsvoorwaarden");
     }
 }

@@ -29,6 +29,7 @@ public class MessageTemplateDTO {
     private String defaultSubject;
     private String defaultBody;
     private boolean supportsTermsAttachment;
+    private boolean channelFixed;
 
     private List<MessageTemplatePlaceholderDTO> placeholders = new ArrayList<>();
 
@@ -78,6 +79,9 @@ public class MessageTemplateDTO {
 
     public boolean isSupportsTermsAttachment() { return supportsTermsAttachment; }
     public void setSupportsTermsAttachment(boolean supportsTermsAttachment) { this.supportsTermsAttachment = supportsTermsAttachment; }
+
+    public boolean isChannelFixed() { return channelFixed; }
+    public void setChannelFixed(boolean channelFixed) { this.channelFixed = channelFixed; }
 
     public List<MessageTemplatePlaceholderDTO> getPlaceholders() { return placeholders; }
     public void setPlaceholders(List<MessageTemplatePlaceholderDTO> placeholders) { this.placeholders = placeholders; }

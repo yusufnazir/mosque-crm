@@ -43,6 +43,11 @@ public class WhatsAppEnqueueRequest {
     /** Optional: do not start before this moment (jitter and caps are applied on top). */
     private LocalDateTime scheduledAt;
 
+    /** Account-activation values, stored with the row so the text can be re-rendered later. */
+    private String activationUrl;
+    private String accountUsername;
+    private String accountLanguage;
+
     public String getRecipientType() { return recipientType; }
     public void setRecipientType(String recipientType) { this.recipientType = recipientType; }
 
@@ -72,4 +77,13 @@ public class WhatsAppEnqueueRequest {
 
     public LocalDateTime getScheduledAt() { return scheduledAt; }
     public void setScheduledAt(LocalDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
+
+    public String getActivationUrl() { return activationUrl; }
+    public void setActivationUrl(String activationUrl) { this.activationUrl = activationUrl; }
+
+    public String getAccountUsername() { return accountUsername; }
+    public void setAccountUsername(String accountUsername) { this.accountUsername = accountUsername; }
+
+    public String getAccountLanguage() { return accountLanguage; }
+    public void setAccountLanguage(String accountLanguage) { this.accountLanguage = accountLanguage; }
 }

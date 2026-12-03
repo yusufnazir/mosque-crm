@@ -178,6 +178,16 @@ public class WhatsAppOutboundMessage implements OrganizationAware {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
+    /** Per-recipient account-activation values, kept so the queue can be re-rendered safely. */
+    @Column(name = "activation_url", length = 512)
+    private String activationUrl;
+
+    @Column(name = "account_username", length = 255)
+    private String accountUsername;
+
+    @Column(name = "account_language", length = 8)
+    private String accountLanguage;
+
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
@@ -266,6 +276,15 @@ public class WhatsAppOutboundMessage implements OrganizationAware {
 
     public LocalDateTime getDeletedAt() { return deletedAt; }
     public void setDeletedAt(LocalDateTime deletedAt) { this.deletedAt = deletedAt; }
+
+    public String getActivationUrl() { return activationUrl; }
+    public void setActivationUrl(String activationUrl) { this.activationUrl = activationUrl; }
+
+    public String getAccountUsername() { return accountUsername; }
+    public void setAccountUsername(String accountUsername) { this.accountUsername = accountUsername; }
+
+    public String getAccountLanguage() { return accountLanguage; }
+    public void setAccountLanguage(String accountLanguage) { this.accountLanguage = accountLanguage; }
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }

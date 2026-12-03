@@ -190,6 +190,9 @@ public class WhatsAppOutboundService {
             message.setStatus(WhatsAppOutboundMessage.Status.QUEUED);
             message.setAttemptCount(0);
             message.setCreatedBy(createdBy);
+            message.setActivationUrl(request.getActivationUrl());
+            message.setAccountUsername(request.getAccountUsername());
+            message.setAccountLanguage(request.getAccountLanguage());
 
             cursor = cursor.plusSeconds(randomDelaySeconds(profile));
             message.setNextAttemptAt(cursor);

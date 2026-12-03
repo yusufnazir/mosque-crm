@@ -19,7 +19,12 @@ public final class MessageTemplateDefinitions {
     public static final String JOIN_REQUEST_APPROVED = "join_request.approved";
     public static final String JOIN_REQUEST_REJECTED = "join_request.rejected";
 
+    /** Member account created (activation link) — separate texts for the email and WhatsApp delivery. */
+    public static final String ACCOUNT_CREATED_EMAIL = "account.created.email";
+    public static final String ACCOUNT_CREATED_WHATSAPP = "account.created.whatsapp";
+
     public static final String CATEGORY_JOIN_REQUEST = "join_request";
+    public static final String CATEGORY_ACCOUNT = "account";
 
     public static final String LANGUAGE_EN = "en";
     public static final String LANGUAGE_NL = "nl";
@@ -41,6 +46,25 @@ public final class MessageTemplateDefinitions {
             "person.email",
             "person.phone",
             "request.submittedAt");
+
+    private static final List<String> ACCOUNT_PLACEHOLDERS = Arrays.asList(
+            "organization.name",
+            "organization.shortName",
+            "organization.address",
+            "organization.city",
+            "organization.country",
+            "organization.postalCode",
+            "organization.phone",
+            "organization.email",
+            "organization.website",
+            "app.name",
+            "person.firstName",
+            "person.lastName",
+            "person.fullName",
+            "person.email",
+            "person.phone",
+            "account.username",
+            "activation.url");
 
     private static final Map<String, String> PLACEHOLDER_SAMPLES = buildSamples();
 
@@ -87,6 +111,8 @@ public final class MessageTemplateDefinitions {
         samples.put("person.phone", "+597 700 2000");
         samples.put("request.submittedAt", "24 Nov 2026");
         samples.put("rejection.reason", "The 2026 membership fee is still outstanding.");
+        samples.put("account.username", "+597 700 2000");
+        samples.put("documents.note", "\n\nThe member guide is attached.");
         return samples;
     }
 
@@ -94,6 +120,8 @@ public final class MessageTemplateDefinitions {
         List<MessageTemplateDefinition> definitions = new ArrayList<>();
         definitions.add(approvedDefinition());
         definitions.add(rejectedDefinition());
+        definitions.add(accountCreatedEmailDefinition());
+        definitions.add(accountCreatedWhatsAppDefinition());
         return definitions;
     }
 
@@ -162,6 +190,7 @@ public final class MessageTemplateDefinitions {
                 placeholders,
                 OrganizationMessageTemplate.CHANNEL_EMAIL,
                 true,
+                false,
                 subjects,
                 emailBodies,
                 whatsappBodies);
@@ -219,8 +248,94 @@ public final class MessageTemplateDefinitions {
                 placeholders,
                 OrganizationMessageTemplate.CHANNEL_EMAIL,
                 true,
+                false,
                 subjects,
                 emailBodies,
+                whatsappBodies);
+    }
+
+    private static MessageTemplateDefinition accountCreatedEmailDefinition() {
+        List<String> placeholders = new ArrayList<>(ACCOUNT_PLACEHOLDERS);
+
+        Map<String, String> subjects = new LinkedHashMap<>();
+        subjects.put(LANGUAGE_EN, "Welcome to {{app.name}}");
+        subjects.put(LANGUAGE_NL, "Welkom bij {{app.name}}");
+
+        Map<String, String> emailBodies = new LinkedHashMap<>();
+        emailBodies.put(LANGUAGE_EN,
+                "Hello {{person.firstName}},\n"
+              + "\n"
+              + "An account has been created for you on {{app.name}}. Set your password to activate it.\n"
+              + "\n"
+              + "Your username: {{account.username}}\n"
+              + "\n"
+              + "Set your password with this link (valid for 72 hours):\n"
+              + "{{activation.url}}\n"
+              + "\n"
+              + "Best regards,\n"
+              + "{{app.name}} Team");
+        emailBodies.put(LANGUAGE_NL,
+                "Beste {{person.firstName}},\n"
+              + "\n"
+              + "Er is een account voor u aangemaakt op {{app.name}}. Stel uw wachtwoord in om het te activeren.\n"
+              + "\n"
+              + "Uw gebruikersnaam: {{account.username}}\n"
+              + "\n"
+              + "Stel uw wachtwoord in via deze link (72 uur geldig):\n"
+              + "{{activation.url}}\n"
+              + "\n"
+              + "Met vriendelijke groet,\n"
+              + "{{app.name}} Team");
+
+        return new MessageTemplateDefinition(
+                ACCOUNT_CREATED_EMAIL,
+                "Member account created — email",
+                "Sent when an account is created for a member and email is used. The activation link is always included.",
+                CATEGORY_ACCOUNT,
+                placeholders,
+                OrganizationMessageTemplate.CHANNEL_EMAIL,
+                false,
+                true,
+                subjects,
+                emailBodies,
+                new LinkedHashMap<>());
+    }
+
+    private static MessageTemplateDefinition accountCreatedWhatsAppDefinition() {
+        List<String> placeholders = new ArrayList<>(ACCOUNT_PLACEHOLDERS);
+        placeholders.add("documents.note");
+
+        Map<String, String> whatsappBodies = new LinkedHashMap<>();
+        whatsappBodies.put(LANGUAGE_EN,
+                "Hello,\n"
+              + "\n"
+              + "{{organization.name}} has created a member account for you.\n"
+              + "\n"
+              + "Set your password with this link (valid for 72 hours):\n"
+              + "{{activation.url}}\n"
+              + "\n"
+              + "Your username: {{account.username}}{{documents.note}}");
+        whatsappBodies.put(LANGUAGE_NL,
+                "Hallo,\n"
+              + "\n"
+              + "{{organization.name}} heeft een ledenaccount voor u aangemaakt.\n"
+              + "\n"
+              + "Stel uw wachtwoord in via deze link (72 uur geldig):\n"
+              + "{{activation.url}}\n"
+              + "\n"
+              + "Uw gebruikersnaam: {{account.username}}{{documents.note}}");
+
+        return new MessageTemplateDefinition(
+                ACCOUNT_CREATED_WHATSAPP,
+                "Member account created — WhatsApp",
+                "Sent when an account is created for a member and the activation link goes out on WhatsApp.",
+                CATEGORY_ACCOUNT,
+                placeholders,
+                OrganizationMessageTemplate.CHANNEL_WHATSAPP,
+                false,
+                true,
+                new LinkedHashMap<>(),
+                new LinkedHashMap<>(),
                 whatsappBodies);
     }
 }

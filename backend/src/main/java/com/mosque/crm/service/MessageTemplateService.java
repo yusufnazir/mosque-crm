@@ -192,8 +192,7 @@ public class MessageTemplateService {
         MessageTemplateDefinition definition = requireDefinition(templateKey);
         String lang = normalizeLanguage(language);
 
-        String channel = normalizeChannel(dto != null ? dto.getChannel() : null,
-                definition.getDefaultChannel());
+        String channel = resolveChannel(definition, dto != null ? dto.getChannel() : null);
         String body = dto != null ? trimToNull(dto.getBody()) : null;
         if (body == null) {
             throw new IllegalArgumentException("The message body cannot be empty.");
@@ -265,7 +264,7 @@ public class MessageTemplateService {
         Organization organization = getOrganization(organizationId);
         MessageTemplateDefinition definition = requireDefinition(templateKey);
         String language = normalizeLanguage(dto != null ? dto.getLanguage() : null);
-        String channel = normalizeChannel(dto != null ? dto.getChannel() : null, definition.getDefaultChannel());
+        String channel = resolveChannel(definition, dto != null ? dto.getChannel() : null);
 
         String subject = trimToNull(dto != null ? dto.getSubject() : null);
         if (subject == null) {
@@ -325,9 +324,10 @@ public class MessageTemplateService {
     public ResolvedTemplate resolve(String templateKey, Long organizationId, String language) {
         MessageTemplateDefinition definition = requireDefinition(templateKey);
         String lang = normalizeLanguage(language);
-        OrganizationMessageTemplate override = templateRepository
-                .findByOrganizationIdAndTemplateKeyAndLanguage(organizationId, definition.getKey(), lang)
-                .orElse(null);
+        OrganizationMessageTemplate override = organizationId == null ? null
+                : templateRepository
+                        .findByOrganizationIdAndTemplateKeyAndLanguage(organizationId, definition.getKey(), lang)
+                        .orElse(null);
 
         ResolvedTemplate resolved = new ResolvedTemplate();
         resolved.setKey(definition.getKey());
@@ -340,7 +340,7 @@ public class MessageTemplateService {
             resolved.setActive(true);
             resolved.setCustomized(false);
         } else {
-            String channel = normalizeChannel(override.getChannel(), definition.getDefaultChannel());
+            String channel = resolveChannel(definition, override.getChannel());
             resolved.setChannel(channel);
             resolved.setSubject(trimToNull(override.getSubject()) != null
                     ? override.getSubject()
@@ -370,6 +370,43 @@ public class MessageTemplateService {
         }
         values.put("app.name", safe(configurationService.getAppName()));
         return values;
+    }
+
+    /** The text this template produces on WhatsApp (no delivery, no attachments). */
+    @Transactional(readOnly = true)
+    public String renderWhatsAppBody(String templateKey, Organization organization, String language,
+                                     Map<String, String> extras) {
+        ResolvedTemplate template = resolve(templateKey, organization == null ? null : organization.getId(), language);
+        Map<String, String> values = buildVariables(organization);
+        if (extras != null) {
+            values.putAll(extras);
+        }
+        return render(template.getBody(), values, false).trim();
+    }
+
+    /** The subject and HTML body this template produces for email (no delivery, no attachments). */
+    @Transactional(readOnly = true)
+    public RenderedEmail renderEmail(String templateKey, Organization organization, String language,
+                                     Map<String, String> extras) {
+        ResolvedTemplate template = resolve(templateKey, organization == null ? null : organization.getId(), language);
+        Map<String, String> values = buildVariables(organization);
+        if (extras != null) {
+            values.putAll(extras);
+        }
+        String subject = render(template.getSubject(), values, false).trim();
+        String body = render(template.getBody(), values, false).trim();
+        String html = wrapHtml(organization, convertToHtml(body), null, language);
+        return new RenderedEmail(subject, html, body);
+    }
+
+    /** true when the tenant has not switched this template off. */
+    @Transactional(readOnly = true)
+    public boolean isActive(String templateKey, Organization organization, String language) {
+        return resolve(templateKey, organization == null ? null : organization.getId(), language).isActive();
+    }
+
+    /** A rendered email: subject plus the branded HTML body. */
+    public record RenderedEmail(String subject, String html, String body) {
     }
 
     /**
@@ -509,7 +546,7 @@ public class MessageTemplateService {
         Organization organization = getOrganization(organizationId);
         MessageTemplateDefinition definition = requireDefinition(templateKey);
         String language = normalizeLanguage(request != null ? request.getLanguage() : null);
-        String channel = normalizeChannel(request != null ? request.getChannel() : null, definition.getDefaultChannel());
+        String channel = resolveChannel(definition, request != null ? request.getChannel() : null);
         boolean dutch = "nl".equalsIgnoreCase(language);
 
         MessageTemplateTestResultDTO result = new MessageTemplateTestResultDTO();
@@ -1055,7 +1092,7 @@ public class MessageTemplateService {
     private MessageTemplateDTO toDTO(MessageTemplateDefinition definition, String language,
                                      OrganizationMessageTemplate override, Organization organization) {
         String channel = override != null
-                ? normalizeChannel(override.getChannel(), definition.getDefaultChannel())
+                ? resolveChannel(definition, override.getChannel())
                 : definition.getDefaultChannel();
 
         MessageTemplateDTO dto = new MessageTemplateDTO();
@@ -1068,6 +1105,7 @@ public class MessageTemplateService {
         dto.setDefaultSubject(definition.defaultSubject(language));
         dto.setDefaultBody(definition.defaultBody(channel, language));
         dto.setSupportsTermsAttachment(definition.isSupportsTermsAttachment());
+        dto.setChannelFixed(definition.isChannelFixed());
         dto.setPlaceholders(placeholders(definition.getKey(), organization));
 
         if (override == null) {
@@ -1107,6 +1145,14 @@ public class MessageTemplateService {
         return language != null && "nl".equalsIgnoreCase(language)
                 ? MessageTemplateDefinitions.LANGUAGE_NL
                 : MessageTemplateDefinitions.LANGUAGE_EN;
+    }
+
+    /** The channel an event uses. Fixed-channel templates ignore whatever the editor submitted. */
+    private String resolveChannel(MessageTemplateDefinition definition, String submitted) {
+        if (definition.isChannelFixed()) {
+            return definition.getDefaultChannel();
+        }
+        return normalizeChannel(submitted, definition.getDefaultChannel());
     }
 
     private String normalizeChannel(String channel, String fallback) {

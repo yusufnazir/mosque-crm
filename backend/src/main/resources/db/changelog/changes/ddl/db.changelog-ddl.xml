@@ -210,6 +210,7 @@
     <include file="db/changelog/changes/ddl/208-create-family-link-requests.xml"/>
     <include file="db/changelog/changes/ddl/209-add-family-link-request-contact-details.xml"/>
     <include file="db/changelog/changes/ddl/210-add-whatsapp-outbound-quiet-hours-override.xml"/>
+    <include file="db/changelog/changes/ddl/211-add-whatsapp-outbound-activation-values.xml"/>
 
     <!-- ======================== FOREIGN KEYS (loaded LAST) ======================== -->
     <include file="db/changelog/changes/ddl/999-add-all-foreign-keys.xml"/>

@@ -21,6 +21,8 @@ import com.mosque.crm.dto.MessageTemplatePreviewResultDTO;
 import com.mosque.crm.dto.MessageTemplateTestRequestDTO;
 import com.mosque.crm.dto.MessageTemplateUpdateDTO;
 import com.mosque.crm.service.AuthorizationService;
+import com.mosque.crm.service.AccountMessageQueueService;
+import com.mosque.crm.service.MessageTemplateDefinitions;
 import com.mosque.crm.service.MessageTemplateService;
 
 /**
@@ -37,11 +39,14 @@ public class MessageTemplateController {
     private static final String PERMISSION_MANAGE = "message_template.manage";
 
     private final MessageTemplateService messageTemplateService;
+    private final AccountMessageQueueService accountMessageQueueService;
     private final AuthorizationService authorizationService;
 
     public MessageTemplateController(MessageTemplateService messageTemplateService,
+                                     AccountMessageQueueService accountMessageQueueService,
                                      AuthorizationService authorizationService) {
         this.messageTemplateService = messageTemplateService;
+        this.accountMessageQueueService = accountMessageQueueService;
         this.authorizationService = authorizationService;
     }
 
@@ -96,6 +101,28 @@ public class MessageTemplateController {
         }
         try {
             return ResponseEntity.ok(messageTemplateService.updateForCurrentTenant(templateKey, language, dto));
+        } catch (IllegalArgumentException e) {
+            return badRequest(e);
+        }
+    }
+
+    /**
+     * Rewrites the queued account-activation messages with the current template, keeping each
+     * member's existing link and attachment.
+     */
+    @PostMapping("/{templateKey}/refresh-queued")
+    public ResponseEntity<?> refreshQueued(@PathVariable String templateKey) {
+        if (!authorizationService.hasPermission(PERMISSION_MANAGE)) {
+            return forbidden();
+        }
+        if (!MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP.equals(templateKey)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Only the account-created WhatsApp template can refresh the queue."));
+        }
+        try {
+            return ResponseEntity.ok(Map.of("updated", accountMessageQueueService.refreshQueuedActivationMessages()));
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            return forbidden();
         } catch (IllegalArgumentException e) {
             return badRequest(e);
         }

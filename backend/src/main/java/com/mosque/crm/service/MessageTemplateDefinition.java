@@ -18,6 +18,8 @@ public class MessageTemplateDefinition {
     private final List<String> placeholderCodes;
     private final String defaultChannel;
     private final boolean supportsTermsAttachment;
+    /** true when the channel is part of the event (e.g. the activation link has an email and a WhatsApp text). */
+    private final boolean channelFixed;
     private final Map<String, String> defaultSubjects;
     private final Map<String, String> emailBodies;
     private final Map<String, String> whatsappBodies;
@@ -29,6 +31,7 @@ public class MessageTemplateDefinition {
                                      List<String> placeholderCodes,
                                      String defaultChannel,
                                      boolean supportsTermsAttachment,
+                                     boolean channelFixed,
                                      Map<String, String> defaultSubjects,
                                      Map<String, String> emailBodies,
                                      Map<String, String> whatsappBodies) {
@@ -39,6 +42,7 @@ public class MessageTemplateDefinition {
         this.placeholderCodes = Collections.unmodifiableList(placeholderCodes);
         this.defaultChannel = defaultChannel;
         this.supportsTermsAttachment = supportsTermsAttachment;
+        this.channelFixed = channelFixed;
         this.defaultSubjects = Collections.unmodifiableMap(new LinkedHashMap<>(defaultSubjects));
         this.emailBodies = Collections.unmodifiableMap(new LinkedHashMap<>(emailBodies));
         this.whatsappBodies = Collections.unmodifiableMap(new LinkedHashMap<>(whatsappBodies));
@@ -57,6 +61,8 @@ public class MessageTemplateDefinition {
     public String getDefaultChannel() { return defaultChannel; }
 
     public boolean isSupportsTermsAttachment() { return supportsTermsAttachment; }
+
+    public boolean isChannelFixed() { return channelFixed; }
 
     public String defaultSubject(String language) {
         return defaultSubjects.getOrDefault(normalizeLanguage(language), "");

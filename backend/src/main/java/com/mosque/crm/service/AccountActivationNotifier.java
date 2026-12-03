@@ -1,6 +1,8 @@
 package com.mosque.crm.service;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -122,14 +124,16 @@ public class AccountActivationNotifier {
         boolean termsAttached = !documents.isEmpty() && documents.size() > (guideAttached ? 1 : 0);
         EmailAttachment whatsAppDocument = documents.isEmpty() ? null
                 : messageTemplateService.whatsAppDocument(documents, language);
+        Map<String, String> variables = variables(person, name, user.getUsername(), activationUrl, language,
+                guideAttached, termsAttached);
         if (preferredChannel == AccountDeliveryChannel.WHATSAPP) {
             DeliveryAttempt whatsapp = attemptWhatsApp(name, rawPhone, user.getUsername(), activationUrl,
-                    organization, whatsAppDocument, guideAttached, termsAttached, language);
+                    organization, whatsAppDocument, language, variables);
             if (whatsapp.channel() == Channel.WHATSAPP) {
                 return Channel.WHATSAPP;
             }
-            boolean emailed = hasEmail && emailService.sendWelcomeEmail(user.getEmail(), person.getFirstName(),
-                    user.getUsername(), configurationService.getAppName(), setupToken, language, documents);
+            boolean emailed = hasEmail && sendWelcomeEmail(user, person, organization, language, activationUrl,
+                    documents, guideAttached, termsAttached, variables);
             if (emailed) {
                 return Channel.EMAIL;
             }
@@ -138,19 +142,40 @@ public class AccountActivationNotifier {
                     user.getUsername(), activationUrl);
             return Channel.MANUAL;
         }
-        boolean emailed = hasEmail && emailService.sendWelcomeEmail(user.getEmail(), person.getFirstName(),
-                user.getUsername(), configurationService.getAppName(), setupToken, language, documents);
+        boolean emailed = hasEmail && sendWelcomeEmail(user, person, organization, language, activationUrl,
+                documents, guideAttached, termsAttached, variables);
         if (emailed) {
             return Channel.EMAIL;
         }
         DeliveryAttempt whatsapp = attemptWhatsApp(name, rawPhone, user.getUsername(), activationUrl,
-                organization, whatsAppDocument, guideAttached, termsAttached, language);
+                organization, whatsAppDocument, language, variables);
         if (whatsapp.channel() == Channel.WHATSAPP) {
             return Channel.WHATSAPP;
         }
         String who = name.isBlank() ? "member without a name" : name;
         logManual(who, whatsapp.reason(), user.getUsername(), activationUrl);
         return Channel.MANUAL;
+    }
+
+    /**
+     * Sends the welcome email from the tenant's "Member account created — email" template.
+     * Returns false when email is unavailable, the template is switched off, or the mail
+     * service did not accept the message, so the caller falls back to WhatsApp.
+     */
+    private boolean sendWelcomeEmail(User user, Person person, Organization organization, String language,
+                                     String activationUrl, List<EmailAttachment> documents,
+                                     boolean guideAttached, boolean termsAttached,
+                                     Map<String, String> variables) {
+        if (user.getEmail() == null || user.getEmail().isBlank()) {
+            return false;
+        }
+        if (!messageTemplateService.isActive(MessageTemplateDefinitions.ACCOUNT_CREATED_EMAIL,
+                organization, language)) {
+            return false;
+        }
+        MessageTemplateService.RenderedEmail rendered = messageTemplateService.renderEmail(
+                MessageTemplateDefinitions.ACCOUNT_CREATED_EMAIL, organization, language, variables);
+        return emailService.sendTemplateEmail(user.getEmail(), rendered.subject(), rendered.html(), documents).sent();
     }
 
     /**
@@ -194,8 +219,10 @@ public class AccountActivationNotifier {
         boolean withGuide = document != null;
         boolean withTerms = document != null
                 && !document.getFilename().equals(memberGuideService.filename(language));
+        Map<String, String> variables = variables(null, personName, username, activationUrl, language,
+                withGuide, withTerms);
         DeliveryAttempt attempt = attemptWhatsApp(who, rawPhone, username, activationUrl,
-                organization, document, withGuide, withTerms, language);
+                organization, document, language, variables);
         if (attempt.channel() == Channel.WHATSAPP) {
             return Channel.WHATSAPP;
         }
@@ -215,8 +242,8 @@ public class AccountActivationNotifier {
      */
     private DeliveryAttempt attemptWhatsApp(String who, String rawPhone, String username,
                                             String activationUrl, Organization organization,
-                                            EmailAttachment document, boolean withGuide, boolean withTerms,
-                                            String language) {
+                                            EmailAttachment document, String language,
+                                            Map<String, String> variables) {
         String phone = normalizePhone(rawPhone);
 
         if (phone == null) {
@@ -238,9 +265,13 @@ public class AccountActivationNotifier {
         }
 
         try {
-            String organizationName = organization == null || organization.getName() == null
-                    ? ""
-                    : organization.getName();
+            if (!messageTemplateService.isActive(MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP,
+                    organization, language)) {
+                return new DeliveryAttempt(Channel.MANUAL,
+                        "the WhatsApp account-created message template is disabled for this organization");
+            }
+            String body = messageTemplateService.renderWhatsAppBody(
+                    MessageTemplateDefinitions.ACCOUNT_CREATED_WHATSAPP, organization, language, variables);
 
             WhatsAppEnqueueRequest request = new WhatsAppEnqueueRequest();
             request.setRecipientType("CUSTOM");
@@ -248,8 +279,10 @@ public class AccountActivationNotifier {
             request.setChannelId(channel.getId());
             request.setProfile(WhatsAppOutboundMessage.Profile.CONVERSATION);
             request.setDefaultCountryCode(wahaSettings.effective().getDefaultCountryCode());
-            request.setTemplate(buildMessage(organizationName, username, activationUrl, language,
-                    withGuide, withTerms));
+            request.setTemplate(body);
+            request.setActivationUrl(activationUrl);
+            request.setAccountUsername(username);
+            request.setAccountLanguage(language);
             if (document != null) {
                 request.setMediaFilename(document.getFilename());
                 request.setMediaMimetype(document.getContentType());
@@ -310,40 +343,57 @@ public class AccountActivationNotifier {
                 who, why, username, activationUrl);
     }
 
-    private String buildMessage(String organizationName, String username, String activationUrl,
-                                String language, boolean withGuide, boolean withTerms) {
-        StringBuilder message = new StringBuilder();
+    /**
+     * Placeholder values for both account-created templates. {@code person} may be {@code null}
+     * (the join-request fallback only knows the name); the name is then split from {@code personName}.
+     */
+    static Map<String, String> variables(Person person, String personName, String username,
+                                         String activationUrl, String language,
+                                         boolean guideAttached, boolean termsAttached) {
+        Map<String, String> values = new LinkedHashMap<>();
+        String fullName = person != null
+                ? ((safe(person.getFirstName()) + " " + safe(person.getLastName())).trim())
+                : safe(personName);
+        String firstName = person != null ? safe(person.getFirstName()) : firstWord(personName);
+        values.put("person.firstName", firstName);
+        values.put("person.lastName", person != null ? safe(person.getLastName()) : "");
+        values.put("person.fullName", fullName);
+        values.put("person.email", person != null ? safe(person.getEmail()) : "");
+        values.put("person.phone", person != null ? safe(person.getPhone()) : "");
+        values.put("account.username", safe(username));
+        values.put("activation.url", safe(activationUrl));
+        values.put("documents.note", documentsNote(language, guideAttached, termsAttached));
+        return values;
+    }
+
+    /** The attachment sentence the account message appends when documents travel with it. */
+    static String documentsNote(String language, boolean guideAttached, boolean termsAttached) {
         boolean dutch = "nl".equals(language);
-        message.append(dutch ? "Hallo,\n\n" : "Hello,\n\n");
-        if (!organizationName.isEmpty()) {
-            message.append(organizationName).append(dutch
-                    ? " heeft een ledenaccount voor u aangemaakt.\n\n"
-                    : " has created a member account for you.\n\n");
+        if (guideAttached && termsAttached) {
+            return dutch
+                    ? "\n\nIn de bijlage vindt u de ledenhandleiding en de lidmaatschapsvoorwaarden."
+                    : "\n\nThe member guide and the membership terms are attached.";
         }
-        if (dutch) {
-            message.append("Stel uw wachtwoord in via deze link (72 uur geldig):\n");
-        } else {
-            message.append("Set your password with this link (valid for 72 hours):\n");
+        if (guideAttached) {
+            return dutch
+                    ? "\n\nIn de bijlage vindt u de ledenhandleiding."
+                    : "\n\nThe member guide is attached.";
         }
-        message.append(activationUrl).append("\n\n");
-        if (username != null && !username.isBlank()) {
-            message.append(dutch ? "Uw gebruikersnaam: " : "Your username: ").append(username);
-        }
-        if (withGuide) {
-            if (withTerms) {
-                message.append(dutch
-                        ? "\n\nIn de bijlage vindt u de ledenhandleiding en de lidmaatschapsvoorwaarden."
-                        : "\n\nThe member guide and the membership terms are attached.");
-            } else {
-                message.append(dutch
-                        ? "\n\nIn de bijlage vindt u de ledenhandleiding."
-                        : "\n\nThe member guide is attached.");
-            }
-        } else if (withTerms) {
-            message.append(dutch
+        if (termsAttached) {
+            return dutch
                     ? "\n\nIn de bijlage vindt u de lidmaatschapsvoorwaarden."
-                    : "\n\nThe membership terms are attached.");
+                    : "\n\nThe membership terms are attached.";
         }
-        return message.toString();
+        return "";
+    }
+
+    private static String firstWord(String value) {
+        String trimmed = safe(value).trim();
+        int space = trimmed.indexOf(' ');
+        return space < 0 ? trimmed : trimmed.substring(0, space);
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value.trim();
     }
 }

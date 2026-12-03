@@ -58,6 +58,8 @@ export default function MessageTemplatesEditor() {
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [refreshQueuedOpen, setRefreshQueuedOpen] = useState(false);
+  const [refreshingQueued, setRefreshingQueued] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const [mode, setMode] = useState<EditorMode>('edit');
@@ -266,8 +268,39 @@ export default function MessageTemplatesEditor() {
     }
   };
 
-  const openPreview = async () => {
-    if (!current) return;
+  const handleRefreshQueued = async () => {
+    if (!current || !canManage) return;
+    setRefreshingQueued(true);
+    try {
+      const saved = await messageTemplatesApi.update(current.key, language, {
+        channel,
+        subject: channel === 'EMAIL' ? subject : undefined,
+        body,
+        attachTerms,
+        active,
+      });
+      setTemplates((prev) =>
+        prev.map((item) =>
+          item.key === saved.key && item.language === saved.language ? saved : item
+        )
+      );
+      const result = await messageTemplatesApi.refreshQueued(current.key);
+      setRefreshQueuedOpen(false);
+      setToast({
+        message: t('message_templates.refresh_queued_success', { count: String(result.updated) }),
+        type: 'success',
+      });
+    } catch (error) {
+      setToast({
+        message: `${t('message_templates.refresh_queued_error')}: ${error instanceof Error ? error.message : ''}`,
+        type: 'error',
+      });
+    } finally {
+      setRefreshingQueued(false);
+    }
+  };
+
+  const openPreview = async () => {    if (!current) return;
     setMode('preview');
     setPreviewLoading(true);
     try {
@@ -416,26 +449,37 @@ export default function MessageTemplatesEditor() {
             <label className="block text-sm font-medium text-gray-700 mb-2">
               {t('message_templates.channel')}
             </label>
-            <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
-              <button
-                type="button"
-                onClick={() => setChannel('EMAIL')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition ${
-                  channel === 'EMAIL' ? 'bg-emerald-100 text-emerald-800' : 'text-gray-600 hover:bg-gray-50'
-                }`}
-              >
-                {t('message_templates.channel_email')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setChannel('WHATSAPP')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition ${
-                  channel === 'WHATSAPP' ? 'bg-emerald-100 text-emerald-800' : 'text-gray-600 hover:bg-gray-50'
-                }`}
-              >
-                {t('message_templates.channel_whatsapp')}
-              </button>
-            </div>
+            {current?.channelFixed ? (
+              <>
+                <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                  {channel === 'WHATSAPP'
+                    ? t('message_templates.channel_whatsapp')
+                    : t('message_templates.channel_email')}
+                </span>
+                <p className="mt-2 text-xs text-gray-500">{t('message_templates.channel_fixed_hint')}</p>
+              </>
+            ) : (
+              <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setChannel('EMAIL')}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition ${
+                    channel === 'EMAIL' ? 'bg-emerald-100 text-emerald-800' : 'text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {t('message_templates.channel_email')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChannel('WHATSAPP')}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition ${
+                    channel === 'WHATSAPP' ? 'bg-emerald-100 text-emerald-800' : 'text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {t('message_templates.channel_whatsapp')}
+                </button>
+              </div>
+            )}
           </div>
 
           {channel === 'EMAIL' && (
@@ -662,6 +706,17 @@ export default function MessageTemplatesEditor() {
               >
                 {t('message_templates.test_action')}
               </button>
+              {current?.key === 'account.created.whatsapp' && (
+                <button
+                  type="button"
+                  onClick={() => setRefreshQueuedOpen(true)}
+                  disabled={!canManage || refreshingQueued}
+                  title={t('message_templates.refresh_queued_hint')}
+                  className="rounded-lg border border-amber-300 px-4 py-2 text-sm font-medium text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {refreshingQueued ? t('message_templates.refresh_queued_busy') : t('message_templates.refresh_queued')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setConfirmResetOpen(true)}
@@ -682,6 +737,18 @@ export default function MessageTemplatesEditor() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={refreshQueuedOpen}
+        title={t('message_templates.refresh_queued_title')}
+        message={t('message_templates.refresh_queued_message')}
+        confirmLabel={t('message_templates.refresh_queued_confirm')}
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        confirmDisabled={refreshingQueued}
+        onConfirm={() => void handleRefreshQueued()}
+        onCancel={() => setRefreshQueuedOpen(false)}
+      />
 
       <ConfirmDialog
         open={confirmResetOpen}

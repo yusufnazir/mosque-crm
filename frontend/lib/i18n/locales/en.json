@@ -1934,6 +1934,7 @@
     "channel": "Send via",
     "channel_email": "Email",
     "channel_whatsapp": "WhatsApp",
+    "channel_fixed_hint": "This message always uses this channel, because the activation link needs a matching delivery.",
     "subject": "Subject",
     "subject_placeholder": "Subject of the email",
     "body": "Message",
@@ -1970,6 +1971,14 @@
     "reset_error": "Could not reset the message template",
     "reset_confirm_title": "Reset this template?",
     "reset_confirm_message": "Your custom text for this language will be replaced with the default message. This cannot be undone.",
+    "refresh_queued": "Update queued messages",
+    "refresh_queued_hint": "Replaces the text of account-activation messages that are still queued, keeping each member's link and attachment.",
+    "refresh_queued_busy": "Updating...",
+    "refresh_queued_title": "Update the queued account messages?",
+    "refresh_queued_message": "The message is saved first, then every queued account-activation message is rewritten with this text. The activation links, attachments and schedule are kept.",
+    "refresh_queued_confirm": "Update queued messages",
+    "refresh_queued_success": "{{count}} queued message(s) updated with this template.",
+    "refresh_queued_error": "Could not update the queued messages",
     "templates": {
       "join_request_approved": {
         "name": "Membership request approved",
@@ -1978,6 +1987,14 @@
       "join_request_rejected": {
         "name": "Membership request rejected",
         "description": "Sent to the applicant when an admin rejects the membership request."
+      },
+      "account_created_email": {
+        "name": "Member account created — email",
+        "description": "Sent when an account is created for a member and email is used. The activation link is always included."
+      },
+      "account_created_whatsapp": {
+        "name": "Member account created — WhatsApp",
+        "description": "Sent when an account is created for a member and the activation link goes out on WhatsApp."
       }
     }
   },

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        The per-recipient values of an account-activation message.
+
+        They are kept next to the message so the queue can be re-rendered from an edited
+        template more than once without having to parse (or lose) the link and username.
+    -->
+
+    <changeSet id="b1000211-0000-0000-0000-000000000001" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="whatsapp_outbound_messages"/>
+            <not><columnExists tableName="whatsapp_outbound_messages" columnName="activation_url"/></not>
+        </preConditions>
+        <comment>Activation link and username for account-created messages</comment>
+        <addColumn tableName="whatsapp_outbound_messages">
+            <column name="activation_url" type="VARCHAR(512)"/>
+            <column name="account_username" type="VARCHAR(255)"/>
+            <column name="account_language" type="VARCHAR(8)"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

@@ -1933,6 +1933,7 @@
     "channel": "Versturen via",
     "channel_email": "E-mail",
     "channel_whatsapp": "WhatsApp",
+    "channel_fixed_hint": "Dit bericht gebruikt altijd dit kanaal, omdat de activatielink een bijpassende levering nodig heeft.",
     "subject": "Onderwerp",
     "subject_placeholder": "Onderwerp van de e-mail",
     "body": "Bericht",
@@ -1969,6 +1970,14 @@
     "reset_error": "Het berichtsjabloon kon niet worden teruggezet",
     "reset_confirm_title": "Dit sjabloon terugzetten?",
     "reset_confirm_message": "Uw eigen tekst voor deze taal wordt vervangen door het standaardbericht. Dit kan niet ongedaan worden gemaakt.",
+    "refresh_queued": "Wachtrij bijwerken",
+    "refresh_queued_hint": "Vervangt de tekst van accountactiveringsberichten die nog in de wachtrij staan, met behoud van de link en bijlage van elk lid.",
+    "refresh_queued_busy": "Bijwerken...",
+    "refresh_queued_title": "De wachtrij bijwerken?",
+    "refresh_queued_message": "Het bericht wordt eerst opgeslagen en daarna wordt elk accountactiveringsbericht in de wachtrij met deze tekst herschreven. De activatielinks, bijlagen en planning blijven behouden.",
+    "refresh_queued_confirm": "Wachtrij bijwerken",
+    "refresh_queued_success": "{{count}} bericht(en) in de wachtrij bijgewerkt met dit sjabloon.",
+    "refresh_queued_error": "De wachtrij kon niet worden bijgewerkt",
     "templates": {
       "join_request_approved": {
         "name": "Lidmaatschapsaanvraag goedgekeurd",
@@ -1977,6 +1986,14 @@
       "join_request_rejected": {
         "name": "Lidmaatschapsaanvraag afgewezen",
         "description": "Wordt naar de aanvrager gestuurd wanneer een beheerder de aanvraag afwijst."
+      },
+      "account_created_email": {
+        "name": "Ledenaccount aangemaakt — e-mail",
+        "description": "Wordt verstuurd wanneer er een account voor een lid wordt aangemaakt en e-mail wordt gebruikt. De activatielink zit er altijd in."
+      },
+      "account_created_whatsapp": {
+        "name": "Ledenaccount aangemaakt — WhatsApp",
+        "description": "Wordt verstuurd wanneer er een account voor een lid wordt aangemaakt en de activatielink via WhatsApp gaat."
       }
     }
   },

@@ -21,6 +21,7 @@ export interface MessageTemplate {
   defaultSubject: string;
   defaultBody: string;
   supportsTermsAttachment: boolean;
+  channelFixed: boolean;
   placeholders: MessageTemplatePlaceholder[];
   updatedAt?: string | null;
 }
@@ -98,5 +99,15 @@ export const messageTemplatesApi = {
     ApiClient.post<MessageTemplateTestResult>(
       `/message-templates/${encodeURIComponent(templateKey)}/test`,
       data
+    ),
+
+  /**
+   * Re-renders the queued account-activation messages with this template, keeping each
+   * member's existing link and attachment.
+   */
+  refreshQueued: (templateKey: string) =>
+    ApiClient.post<{ updated: number }>(
+      `/message-templates/${encodeURIComponent(templateKey)}/refresh-queued`,
+      {}
     ),
 };
