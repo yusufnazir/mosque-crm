@@ -31,6 +31,7 @@ public class WahaSettingsDTO {
     private Integer maxAttempts;
     private Integer quietHoursStart;
     private Integer quietHoursEnd;
+    private Boolean quietHoursEnabled;
     private String timezone;
     private Integer conversationWindowHours;
     private String defaultCountryCode;
@@ -103,6 +104,9 @@ public class WahaSettingsDTO {
 
     public Integer getQuietHoursEnd() { return quietHoursEnd; }
     public void setQuietHoursEnd(Integer quietHoursEnd) { this.quietHoursEnd = quietHoursEnd; }
+
+    public Boolean getQuietHoursEnabled() { return quietHoursEnabled; }
+    public void setQuietHoursEnabled(Boolean quietHoursEnabled) { this.quietHoursEnabled = quietHoursEnabled; }
 
     public String getTimezone() { return timezone; }
     public void setTimezone(String timezone) { this.timezone = timezone; }

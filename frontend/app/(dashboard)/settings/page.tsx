@@ -52,6 +52,7 @@ interface WahaSettings {
   maxAttempts?: number;
   quietHoursStart?: number;
   quietHoursEnd?: number;
+  quietHoursEnabled?: boolean;
   timezone?: string;
   conversationWindowHours?: number;
   defaultCountryCode?: string;
@@ -166,6 +167,7 @@ export default function SettingsPage() {
     maxAttempts: 3,
     quietHoursStart: 20,
     quietHoursEnd: 9,
+    quietHoursEnabled: true,
     timezone: 'Europe/Amsterdam',
     conversationWindowHours: 24,
     defaultCountryCode: '31',
@@ -226,6 +228,7 @@ export default function SettingsPage() {
           maxAttempts: wahaSettings.maxAttempts,
           quietHoursStart: wahaSettings.quietHoursStart,
           quietHoursEnd: wahaSettings.quietHoursEnd,
+          quietHoursEnabled: wahaSettings.quietHoursEnabled,
           timezone: wahaSettings.timezone,
           conversationWindowHours: wahaSettings.conversationWindowHours,
           defaultCountryCode: wahaSettings.defaultCountryCode,
@@ -1513,6 +1516,15 @@ export default function SettingsPage() {
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
                     {t('settings.waha_section_quiet')}
                   </p>
+                  <label className="mb-3 flex items-center gap-2 text-sm text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={wahaSettings.quietHoursEnabled ?? true}
+                      onChange={(e) => setWahaSettings({ ...wahaSettings, quietHoursEnabled: e.target.checked })}
+                      className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    {t('settings.waha_quiet_enabled')}
+                  </label>
                   <div className="grid gap-4 sm:grid-cols-3">
                     <NumberField
                       label={t('settings.waha_quiet_start')}

@@ -208,6 +208,48 @@ class WhatsAppOutboundServiceTest {
         assertThat(service.stats().getDefaultCountryCode()).isEqualTo("597");
     }
 
+    @Test
+    void startSendingNowRePacesEveryQueuedMessageAndOverridesQuietHours() {
+        com.mosque.crm.config.WahaProperties settings = new com.mosque.crm.config.WahaProperties();
+        settings.setColdDelayMinSeconds(15);
+        settings.setColdDelayMaxSeconds(15);
+        when(wahaSettings.effective()).thenReturn(settings);
+        when(authorizationService.hasPermission("whatsapp.manage")).thenReturn(true);
+
+        WhatsAppOutboundMessage first = message(WhatsAppOutboundMessage.Status.QUEUED);
+        first.setChannelId(1L);
+        first.setNextAttemptAt(LocalDateTime.now().plusDays(1));
+        WhatsAppOutboundMessage second = message(WhatsAppOutboundMessage.Status.QUEUED);
+        second.setId(43L);
+        second.setChannelId(1L);
+        second.setNextAttemptAt(LocalDateTime.now().plusDays(1).plusMinutes(1));
+        when(outboundRepository.findQueuedForUpdate()).thenReturn(java.util.List.of(first, second));
+        when(inboundRepository.existsByChannelIdAndFromPhoneAndReceivedAtAfter(
+                org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(false);
+
+        LocalDateTime before = LocalDateTime.now();
+        int released = service.startSendingNow();
+
+        assertThat(released).isEqualTo(2);
+        assertThat(first.isIgnoreQuietHours()).isTrue();
+        assertThat(second.isIgnoreQuietHours()).isTrue();
+        assertThat(first.getNextAttemptAt()).isAfterOrEqualTo(before.plusSeconds(15));
+        assertThat(second.getNextAttemptAt()).isAfter(first.getNextAttemptAt());
+        verify(outboundRepository).save(first);
+        verify(outboundRepository).save(second);
+    }
+
+    @Test
+    void startSendingNowRequiresManagePermission() {
+        when(authorizationService.hasPermission("whatsapp.manage")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.startSendingNow())
+                .isInstanceOf(AccessDeniedException.class);
+        verify(outboundRepository, never()).findQueuedForUpdate();
+    }
+
     private WhatsAppOutboundMessage message(String status) {
         WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
         message.setId(42L);

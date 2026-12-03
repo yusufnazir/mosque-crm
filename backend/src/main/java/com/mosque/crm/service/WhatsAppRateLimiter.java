@@ -20,7 +20,8 @@ import com.mosque.crm.repository.WhatsAppOutboundRepository;
  *
  * Combines three guards, in this order:
  * <ol>
- *   <li><b>Quiet hours</b> — nothing leaves the number outside business hours.</li>
+ *   <li><b>Quiet hours</b> — nothing leaves the number outside business hours (unless an
+ *       administrator turned quiet hours off, or released the queue with "Start sending now").</li>
  *   <li><b>Hourly cap</b> — a rolling one-hour window.</li>
  *   <li><b>Daily cap with warm-up</b> — day 1 of a fresh number only sends a few messages;
  *       the allowance grows per day until it reaches the configured maximum.</li>
@@ -64,7 +65,14 @@ public class WhatsAppRateLimiter {
         if (isQuietHours(now)) {
             return Decision.blocked(nextQuietHoursEnd(now), REASON_QUIET_HOURS);
         }
+        return checkCaps(now);
+    }
 
+    /**
+     * Hourly and daily caps only. Used when an administrator explicitly released the queue with
+     * "Start sending now": quiet hours are skipped, the anti-ban caps are not.
+     */
+    public Decision checkCaps(LocalDateTime now) {
         long sentLastHour = outboundRepository.countByStatusAndSentAtAfter(
                 WhatsAppOutboundMessage.Status.SENT, now.minusHours(1));
         if (sentLastHour >= settings().getMaxPerHour()) {
@@ -117,6 +125,9 @@ public class WhatsAppRateLimiter {
     }
 
     public boolean isQuietHours(LocalDateTime now) {
+        if (!settings().isQuietHoursEnabled()) {
+            return false;
+        }
         int hour = now.atZone(ZoneId.systemDefault()).withZoneSameInstant(zone()).getHour();
         int start = settings().getQuietHoursStart();
         int end = settings().getQuietHoursEnd();

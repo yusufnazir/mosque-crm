@@ -148,6 +148,8 @@ export default function WhatsAppPage() {
   const [cancelTarget, setCancelTarget] = useState<WhatsAppMessageDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WhatsAppMessageDTO | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [sendNowOpen, setSendNowOpen] = useState(false);
+  const [sendingNow, setSendingNow] = useState(false);
 
   // Replies (their own paging — the list is unbounded)
   const [replies, setReplies] = useState<PageResponse<WhatsAppReplyDTO> | null>(null);
@@ -340,6 +342,25 @@ export default function WhatsAppPage() {
       loadStats();
     } catch (error) {
       setToast({ message: extractApiErrorMessage(error, t('whatsapp.cancel_error')), type: 'error' });
+    }
+  };
+
+  const handleSendNow = async () => {
+    if (sendingNow) return;
+    setSendingNow(true);
+    try {
+      const result = await whatsappApi.startSendingNow();
+      setToast({
+        message: t('whatsapp.send_now_toast', { count: String(result.released) }),
+        type: 'success',
+      });
+      setSendNowOpen(false);
+      loadQueue();
+      loadStats();
+    } catch (error) {
+      setToast({ message: extractApiErrorMessage(error, t('whatsapp.send_now_error')), type: 'error' });
+    } finally {
+      setSendingNow(false);
     }
   };
 
@@ -737,6 +758,16 @@ export default function WhatsAppPage() {
             >
               {t('whatsapp.refresh')}
             </button>
+            {can('whatsapp.manage') && (
+              <button
+                onClick={() => setSendNowOpen(true)}
+                disabled={!stats || stats.queued === 0}
+                title={t('whatsapp.send_now_hint')}
+                className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {t('whatsapp.send_now')}
+              </button>
+            )}
             {messages && (
               <span className="text-sm text-gray-500">
                 {t('whatsapp.total_count', { count: String(messages.totalElements) })}
@@ -1048,6 +1079,18 @@ export default function WhatsAppPage() {
       )}
 
       {/* Dialogs */}
+      <ConfirmDialog
+        open={sendNowOpen}
+        title={t('whatsapp.send_now_title')}
+        message={t('whatsapp.send_now_message', { count: String(stats?.queued ?? 0) })}
+        confirmLabel={t('whatsapp.send_now_confirm')}
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        confirmDisabled={sendingNow}
+        onConfirm={handleSendNow}
+        onCancel={() => { if (!sendingNow) setSendNowOpen(false); }}
+      />
+
       <ConfirmDialog
         open={!!cancelTarget}
         title={t('whatsapp.cancel_title')}

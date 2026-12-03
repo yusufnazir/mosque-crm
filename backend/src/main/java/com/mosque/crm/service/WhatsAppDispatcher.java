@@ -127,8 +127,25 @@ public class WhatsAppDispatcher implements ScheduledJob {
             return;
         }
         try {
-            WhatsAppRateLimiter.Decision decision = rateLimiter.check(LocalDateTime.now());
+            LocalDateTime now = LocalDateTime.now();
+            WhatsAppRateLimiter.Decision decision = rateLimiter.check(now);
             if (!decision.allowed()) {
+                if (WhatsAppRateLimiter.REASON_QUIET_HOURS.equals(decision.reason())) {
+                    // Rows an administrator released with "Start sending now" may go out around
+                    // the clock; the hourly/daily caps still apply to them, and everything else
+                    // waits for the quiet window to end.
+                    WhatsAppRateLimiter.Decision caps = rateLimiter.checkCaps(now);
+                    if (!caps.allowed()) {
+                        int deferred = outboundService.deferDue(caps.retryAt());
+                        if (deferred > 0) {
+                            log.info("WhatsApp sending paused ({}), {} message(s) moved to {}",
+                                    caps.reason(), deferred, caps.retryAt());
+                        }
+                        return;
+                    }
+                    outboundService.claimNextIgnoringQuietHours().ifPresent(this::send);
+                    return;
+                }
                 int deferred = outboundService.deferDue(decision.retryAt());
                 if (deferred > 0) {
                     log.info("WhatsApp sending paused ({}), {} message(s) moved to {}",

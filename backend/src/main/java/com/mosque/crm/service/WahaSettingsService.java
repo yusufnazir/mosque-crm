@@ -45,6 +45,7 @@ public class WahaSettingsService {
     public static final String KEY_MAX_ATTEMPTS = "WAHA_MAX_ATTEMPTS";
     public static final String KEY_QUIET_START = "WAHA_QUIET_HOURS_START";
     public static final String KEY_QUIET_END = "WAHA_QUIET_HOURS_END";
+    public static final String KEY_QUIET_ENABLED = "WAHA_QUIET_HOURS_ENABLED";
     public static final String KEY_TIMEZONE = "WAHA_TIMEZONE";
     public static final String KEY_CONVERSATION_WINDOW_HOURS = "WAHA_CONVERSATION_WINDOW_HOURS";
     public static final String KEY_DEFAULT_COUNTRY_CODE = "WAHA_DEFAULT_COUNTRY_CODE";
@@ -135,6 +136,7 @@ public class WahaSettingsService {
 
         dto.setQuietHoursStart(settings.getQuietHoursStart());
         dto.setQuietHoursEnd(settings.getQuietHoursEnd());
+        dto.setQuietHoursEnabled(settings.isQuietHoursEnabled());
         dto.setTimezone(settings.getTimezone());
         dto.setConversationWindowHours(settings.getConversationWindowHours());
         dto.setDefaultCountryCode(settings.getDefaultCountryCode());
@@ -196,6 +198,9 @@ public class WahaSettingsService {
 
         int quietStart = intValue(dto.getQuietHoursStart(), defaults.getQuietHoursStart(), 0, 23, "Quiet hours start");
         int quietEnd = intValue(dto.getQuietHoursEnd(), defaults.getQuietHoursEnd(), 0, 23, "Quiet hours end");
+        boolean quietEnabled = dto.getQuietHoursEnabled() == null
+                ? effective().isQuietHoursEnabled()
+                : dto.getQuietHoursEnabled();
 
         String timezone = trimToEmpty(dto.getTimezone());
         if (timezone.isEmpty()) {
@@ -239,13 +244,14 @@ public class WahaSettingsService {
         configurationService.setValue(KEY_MAX_ATTEMPTS, String.valueOf(maxAttempts));
         configurationService.setValue(KEY_QUIET_START, String.valueOf(quietStart));
         configurationService.setValue(KEY_QUIET_END, String.valueOf(quietEnd));
+        configurationService.setValue(KEY_QUIET_ENABLED, String.valueOf(quietEnabled));
         configurationService.setValue(KEY_TIMEZONE, timezone);
         configurationService.setValue(KEY_CONVERSATION_WINDOW_HOURS, String.valueOf(conversationWindow));
         configurationService.setValue(KEY_DEFAULT_COUNTRY_CODE, countryCode);
 
         invalidate();
-        log.info("WAHA settings updated (baseUrl={}, session={}, caps={}/hour {}/day, quiet {}–{} {})",
-                baseUrl, session, maxPerHour, maxPerDay, quietStart, quietEnd, timezone);
+        log.info("WAHA settings updated (baseUrl={}, session={}, caps={}/hour {}/day, quiet {}–{} {} enabled={})",
+                baseUrl, session, maxPerHour, maxPerDay, quietStart, quietEnd, timezone, quietEnabled);
 
         return toDTO();
     }
@@ -291,6 +297,7 @@ public class WahaSettingsService {
 
         p.setQuietHoursStart(resolveInt(KEY_QUIET_START, defaults.getQuietHoursStart()));
         p.setQuietHoursEnd(resolveInt(KEY_QUIET_END, defaults.getQuietHoursEnd()));
+        p.setQuietHoursEnabled(resolveBoolean(KEY_QUIET_ENABLED, defaults.isQuietHoursEnabled()));
         p.setTimezone(resolveString(KEY_TIMEZONE, defaults.getTimezone(), "Europe/Amsterdam"));
         p.setConversationWindowHours(resolveInt(KEY_CONVERSATION_WINDOW_HOURS, defaults.getConversationWindowHours()));
         String countryCode = resolveString(KEY_DEFAULT_COUNTRY_CODE, defaults.getDefaultCountryCode(), "31");
@@ -318,6 +325,22 @@ public class WahaSettingsService {
                         log.warn("Configuration {} has a non-numeric value '{}', using default {}", key, value, fallback);
                         return fallback;
                     }
+                })
+                .orElse(fallback);
+    }
+
+    private boolean resolveBoolean(String key, boolean fallback) {
+        return configurationService.getValue(key)
+                .map(value -> {
+                    String normalized = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+                    if ("true".equals(normalized)) {
+                        return true;
+                    }
+                    if ("false".equals(normalized)) {
+                        return false;
+                    }
+                    log.warn("Configuration {} has a non-boolean value '{}', using default {}", key, value, fallback);
+                    return fallback;
                 })
                 .orElse(fallback);
     }

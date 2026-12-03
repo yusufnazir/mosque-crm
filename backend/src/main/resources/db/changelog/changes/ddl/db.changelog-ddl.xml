@@ -209,6 +209,7 @@
     <include file="db/changelog/changes/ddl/207-create-person-change-requests.xml"/>
     <include file="db/changelog/changes/ddl/208-create-family-link-requests.xml"/>
     <include file="db/changelog/changes/ddl/209-add-family-link-request-contact-details.xml"/>
+    <include file="db/changelog/changes/ddl/210-add-whatsapp-outbound-quiet-hours-override.xml"/>
 
     <!-- ======================== FOREIGN KEYS (loaded LAST) ======================== -->
     <include file="db/changelog/changes/ddl/999-add-all-foreign-keys.xml"/>

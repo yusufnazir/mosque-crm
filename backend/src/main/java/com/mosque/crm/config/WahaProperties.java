@@ -68,6 +68,8 @@ public class WahaProperties {
     /** Quiet hours (local time of {@link #timezone}); start is inclusive, end exclusive. */
     private int quietHoursStart = 20;
     private int quietHoursEnd = 9;
+    /** False means the queue may send around the clock; {@link #quietHoursStart}/{@link #quietHoursEnd} are ignored. */
+    private boolean quietHoursEnabled = true;
     private String timezone = "Europe/Amsterdam";
 
     /** A reply within this many hours switches a contact to the shorter "conversation" delay. */
@@ -149,6 +151,9 @@ public class WahaProperties {
 
     public int getQuietHoursEnd() { return quietHoursEnd; }
     public void setQuietHoursEnd(int quietHoursEnd) { this.quietHoursEnd = quietHoursEnd; }
+
+    public boolean isQuietHoursEnabled() { return quietHoursEnabled; }
+    public void setQuietHoursEnabled(boolean quietHoursEnabled) { this.quietHoursEnabled = quietHoursEnabled; }
 
     public String getTimezone() { return timezone; }
     public void setTimezone(String timezone) { this.timezone = timezone; }

@@ -371,6 +371,19 @@ public class WhatsAppController {
         }
     }
 
+    /**
+     * Releases this organisation's queue: the messages start sending now, one by one, instead of
+     * waiting for the quiet-hours window to end. Caps and pacing still apply.
+     */
+    @PostMapping("/messages/send-now")
+    public ResponseEntity<?> startSendingNow() {
+        try {
+            return ResponseEntity.ok(Map.of("released", outboundService.startSendingNow()));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
+        }
+    }
+
     @PostMapping("/messages/{id}/cancel")
     public ResponseEntity<?> cancel(@PathVariable Long id) {
         try {

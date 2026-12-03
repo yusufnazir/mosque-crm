@@ -141,6 +141,13 @@ public class WhatsAppOutboundMessage implements OrganizationAware {
     @Column(name = "next_attempt_at", nullable = false)
     private LocalDateTime nextAttemptAt;
 
+    /**
+     * Set when an administrator released the queue with "Start sending now": this row may leave
+     * outside the quiet-hours window. Caps and pacing still apply.
+     */
+    @Column(name = "ignore_quiet_hours", nullable = false)
+    private boolean ignoreQuietHours = false;
+
     @Column(name = "last_error", length = 2000)
     private String lastError;
 
@@ -229,6 +236,9 @@ public class WhatsAppOutboundMessage implements OrganizationAware {
 
     public LocalDateTime getNextAttemptAt() { return nextAttemptAt; }
     public void setNextAttemptAt(LocalDateTime nextAttemptAt) { this.nextAttemptAt = nextAttemptAt; }
+
+    public boolean isIgnoreQuietHours() { return ignoreQuietHours; }
+    public void setIgnoreQuietHours(boolean ignoreQuietHours) { this.ignoreQuietHours = ignoreQuietHours; }
 
     public String getLastError() { return lastError; }
     public void setLastError(String lastError) { this.lastError = lastError; }

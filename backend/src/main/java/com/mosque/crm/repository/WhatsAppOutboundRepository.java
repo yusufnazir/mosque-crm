@@ -62,6 +62,27 @@ public interface WhatsAppOutboundRepository extends JpaRepository<WhatsAppOutbou
             + "ORDER BY m.nextAttemptAt ASC, m.id ASC")
     List<WhatsAppOutboundMessage> findDueForUpdate(@Param("now") LocalDateTime now, Pageable pageable);
 
+    /**
+     * A due message that an administrator released with "Start sending now", so it may be sent
+     * even during quiet hours. Claimed the same way as {@link #findDueForUpdate}.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM WhatsAppOutboundMessage m "
+            + "WHERE m.status = 'QUEUED' AND m.nextAttemptAt <= :now AND m.ignoreQuietHours = true "
+            + "AND EXISTS (SELECT c.id FROM WhatsAppChannel c WHERE c.id = m.channelId AND c.enabled = true) "
+            + "ORDER BY m.nextAttemptAt ASC, m.id ASC")
+    List<WhatsAppOutboundMessage> findDueIgnoringQuietHoursForUpdate(
+            @Param("now") LocalDateTime now, Pageable pageable);
+
+    /**
+     * Every queued message of the current organisation (the tenant filter applies), locked so a
+     * queue-wide resequence cannot race the dispatcher.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM WhatsAppOutboundMessage m WHERE m.status = 'QUEUED' AND m.deletedAt IS NULL "
+            + "ORDER BY m.nextAttemptAt ASC, m.id ASC")
+    List<WhatsAppOutboundMessage> findQueuedForUpdate();
+
     /** Next queued message after a send, so its delay can be pushed out to the real send time. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM WhatsAppOutboundMessage m WHERE m.status = 'QUEUED' ORDER BY m.nextAttemptAt ASC, m.id ASC")

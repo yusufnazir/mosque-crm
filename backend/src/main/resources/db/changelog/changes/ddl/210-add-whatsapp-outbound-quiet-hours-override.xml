@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Allows an administrator to release the queue with "Start sending now".
+
+        Such a message may leave outside the quiet-hours window; the hourly/daily caps and the
+        per-message pacing still apply, so the number stays within the anti-ban settings.
+    -->
+
+    <changeSet id="b1000210-0000-0000-0000-000000000001" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="whatsapp_outbound_messages"/>
+            <not><columnExists tableName="whatsapp_outbound_messages" columnName="ignore_quiet_hours"/></not>
+        </preConditions>
+        <comment>Per-message quiet-hours override for an explicitly released queue</comment>
+        <addColumn tableName="whatsapp_outbound_messages">
+            <column name="ignore_quiet_hours" type="TINYINT(1)" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

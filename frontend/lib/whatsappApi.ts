@@ -204,6 +204,13 @@ export const whatsappApi = {
   cancel: (id: number) =>
     ApiClient.post<WhatsAppMessageDTO>(`/whatsapp/messages/${id}/cancel`),
 
+  /**
+   * Releases every queued message of this organisation so it starts sending now (one by one).
+   * Quiet hours are skipped for these messages; caps and pacing still apply.
+   */
+  startSendingNow: () =>
+    ApiClient.post<{ released: number }>('/whatsapp/messages/send-now'),
+
   deleteMessage: (id: number) =>
     ApiClient.delete(`/whatsapp/messages/${id}`),
 

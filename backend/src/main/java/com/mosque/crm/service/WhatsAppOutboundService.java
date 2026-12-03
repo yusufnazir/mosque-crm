@@ -31,6 +31,7 @@ import com.mosque.crm.dto.WhatsAppSkippedRecipientDTO;
 import com.mosque.crm.dto.WhatsAppStatsDTO;
 import com.mosque.crm.entity.Organization;
 import com.mosque.crm.entity.Person;
+import com.mosque.crm.entity.User;
 import com.mosque.crm.entity.WhatsAppChannel;
 import com.mosque.crm.entity.WhatsAppInboundMessage;
 import com.mosque.crm.entity.WhatsAppOptOut;
@@ -302,6 +303,53 @@ public class WhatsAppOutboundService {
         message.setStatus(WhatsAppOutboundMessage.Status.SENDING);
         outboundRepository.save(message);
         return Optional.of(message);
+    }
+
+    /**
+     * Claims the next due message that an administrator released with "Start sending now".
+     * Used during quiet hours, where only those rows may leave.
+     */
+    @Transactional
+    public Optional<WhatsAppOutboundMessage> claimNextIgnoringQuietHours() {
+        List<WhatsAppOutboundMessage> due = outboundRepository.findDueIgnoringQuietHoursForUpdate(
+                LocalDateTime.now(), PageRequest.of(0, 1));
+        if (due.isEmpty()) {
+            return Optional.empty();
+        }
+        WhatsAppOutboundMessage message = due.get(0);
+        message.setStatus(WhatsAppOutboundMessage.Status.SENDING);
+        outboundRepository.save(message);
+        return Optional.of(message);
+    }
+
+    /**
+     * Releases the organisation's queue so it starts sending now instead of waiting for the
+     * quiet-hours window to end. Messages keep their normal one-by-one pacing, and the
+     * hourly/daily caps still apply; only the quiet-hours wait is skipped.
+     *
+     * @return the number of messages that were released
+     */
+    @Transactional
+    public int startSendingNow() {
+        if (!authorizationService.hasPermission("whatsapp.manage")) {
+            throw new AccessDeniedException("Insufficient permissions to manage WhatsApp messages");
+        }
+        List<WhatsAppOutboundMessage> queued = outboundRepository.findQueuedForUpdate();
+        LocalDateTime cursor = LocalDateTime.now();
+        for (WhatsAppOutboundMessage message : queued) {
+            String profile = effectiveProfile(message.getChannelId(), message.getRecipientPhone(), message.getProfile());
+            cursor = cursor.plusSeconds(randomDelaySeconds(profile));
+            message.setNextAttemptAt(cursor);
+            message.setIgnoreQuietHours(true);
+            outboundRepository.save(message);
+        }
+        if (!queued.isEmpty()) {
+            User user = authorizationService.getCurrentUser();
+            log.info("WhatsApp queue released by {}: {} message(s) re-paced from {} (quiet hours overridden)",
+                    user == null ? "an administrator" : user.getUsername(),
+                    queued.size(), LocalDateTime.now());
+        }
+        return queued.size();
     }
 
     @Transactional
