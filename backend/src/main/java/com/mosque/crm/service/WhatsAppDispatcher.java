@@ -191,7 +191,7 @@ public class WhatsAppDispatcher implements ScheduledJob {
 
         String chatId = WahaChatId.toChatId(phone);
         try {
-            simulateTyping(session, chatId, message.getRenderedBody());
+            simulateHumanPreparation(session, chatId, message.getRenderedBody(), message.hasMedia());
             String waMessageId = message.hasMedia()
                     ? wahaClient.sendFile(session, chatId,
                             message.getMediaFilename() == null ? "attachment" : message.getMediaFilename(),
@@ -233,27 +233,48 @@ public class WhatsAppDispatcher implements ScheduledJob {
      * WhatsApp's anti-spam heuristics expect a human typing before a message appears:
      * startTyping → wait (scaled by length) → stopTyping → send.
      */
-    private void simulateTyping(String session, String chatId, String text) {
+    private void simulateHumanPreparation(String session, String chatId, String text, boolean hasMedia) {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+
+        // Search for and open the contact before the typing indicator starts.
+        int lookupSeconds = random.nextInt(3, 9);
+        if (waitBeforeSend(lookupSeconds * 1000L)) {
+            return;
+        }
+
         int min = wahaSettings.effective().getTypingMinSeconds();
         int max = wahaSettings.effective().getTypingMaxSeconds();
-        if (min <= 0 || max <= 0) {
-            return;
+        if (min > 0 && max > 0) {
+            wahaClient.startTyping(session, chatId);
+
+            int length = text == null ? 0 : text.length();
+            int estimatedEditingSeconds = 8 + Math.min(52, length / 18);
+            int editingSeconds = random.nextInt(
+                    Math.max(5, estimatedEditingSeconds - 6),
+                    Math.min(75, estimatedEditingSeconds + 7));
+            int typingSeconds = Math.min(75, Math.max(min, editingSeconds));
+
+            if (waitBeforeSend(typingSeconds * 1000L)) {
+                wahaClient.stopTyping(session, chatId);
+                return;
+            }
+            wahaClient.stopTyping(session, chatId);
         }
 
-        wahaClient.startTyping(session, chatId);
+        // A file is selected and attached separately from composing the caption.
+        if (hasMedia) {
+            int attachmentSeconds = random.nextInt(8, 21);
+            waitBeforeSend(attachmentSeconds * 1000L);
+        }
+    }
 
-        int length = text == null ? 0 : text.length();
-        // Longer text → longer "typing", but never outside the configured window
-        int scaled = min + Math.min(max - min, length / 120);
-        int seconds = ThreadLocalRandom.current().nextInt(scaled, max + 1);
-
+    private boolean waitBeforeSend(long milliseconds) {
         try {
-            Thread.sleep(seconds * 1000L);
+            Thread.sleep(milliseconds);
+            return false;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return;
+            return true;
         }
-
-        wahaClient.stopTyping(session, chatId);
     }
 }

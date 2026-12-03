@@ -10,6 +10,7 @@ public class MemberDTO {
     private String lastName;
     private String email;
     private String phone;
+    private String phoneSecondary;
     private LocalDate dateOfBirth;
     private String gender;
     private String address;
@@ -67,6 +68,8 @@ public class MemberDTO {
     public void setEmail(String email) { this.email = email; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public String getPhoneSecondary() { return phoneSecondary; }
+    public void setPhoneSecondary(String phoneSecondary) { this.phoneSecondary = phoneSecondary; }
     public LocalDate getDateOfBirth() { return dateOfBirth; }
     public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
     public String getGender() { return gender; }

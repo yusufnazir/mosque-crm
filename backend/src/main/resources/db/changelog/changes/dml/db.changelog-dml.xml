@@ -89,4 +89,10 @@
 
     <!-- Organization message templates (email / WhatsApp): message_template.view (94), .manage (95) -->
     <include file="db/changelog/changes/dml/241-data-message-template-permissions.xml"/>
+
+    <!-- Person phone: split two-number values into phone + phone_secondary, normalize to E.164 -->
+    <include file="db/changelog/changes/dml/242-split-person-secondary-phones.xml"/>
+
+    <!-- Member change requests: member_request.view (96), member_request.manage (97) -->
+    <include file="db/changelog/changes/dml/243-data-member-request-permissions.xml"/>
 </databaseChangeLog>

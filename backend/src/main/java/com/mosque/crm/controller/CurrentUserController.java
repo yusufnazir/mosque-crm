@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mosque.crm.dto.CurrentUserDTO;
 import com.mosque.crm.dto.UserPreferencesDTO;
+import com.mosque.crm.entity.Person;
 import com.mosque.crm.entity.User;
 import com.mosque.crm.entity.UserPreferences;
 import com.mosque.crm.repository.OrganizationRepository;
@@ -63,6 +64,16 @@ public class CurrentUserController {
         String personId = user.getPerson() != null
                 ? user.getPerson().getId().toString()
                 : null;
+        String displayName = null;
+        Person linkedPerson = user.getPerson();
+        if (linkedPerson != null) {
+            String first = linkedPerson.getFirstName() != null ? linkedPerson.getFirstName().trim() : "";
+            String last = linkedPerson.getLastName() != null ? linkedPerson.getLastName().trim() : "";
+            String name = (first + " " + last).trim();
+            if (!name.isEmpty()) {
+                displayName = name;
+            }
+        }
 
         UserPreferences prefs = userPreferencesService.getOrCreate(user);
         UserPreferencesDTO preferencesDTO = userPreferencesService.toDTO(prefs);
@@ -81,6 +92,7 @@ public class CurrentUserController {
         dto.setOrganizationId(effectiveOrganizationId);
         dto.setSuperAdmin(isSuperAdmin);
         dto.setPersonId(personId);
+        dto.setDisplayName(displayName);
         dto.setPermissions(new ArrayList<>(permissions));
         dto.setRoles(roleNames);
         dto.setPreferences(preferencesDTO);

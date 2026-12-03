@@ -59,6 +59,10 @@ public class PersonController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false, defaultValue = "firstName") String sortBy,
             @RequestParam(required = false, defaultValue = "asc") String direction,
+            @RequestParam(required = false) String firstName,
+            @RequestParam(required = false) String lastName,
+            @RequestParam(required = false) String email,
+            @RequestParam(required = false) String phone,
             @RequestParam(required = false) List<String> statuses,
             @RequestParam(required = false) String gender,
             @RequestParam(required = false) Integer minAge,
@@ -73,6 +77,10 @@ public class PersonController {
         if (size < 1) size = 20;
 
         MemberFilterCriteria criteria = new MemberFilterCriteria();
+        criteria.setFirstName(firstName);
+        criteria.setLastName(lastName);
+        criteria.setEmail(email);
+        criteria.setPhone(phone);
         criteria.setStatuses(statuses);
         criteria.setGender(gender);
         criteria.setMinAge(minAge);

@@ -57,6 +57,33 @@ it can be removed by deleting all eight XML files, their consolidation includes,
 the Java class and its tests together. Keep the `DATABASECHANGELOG` records.
 New installations after removal will not run this historical cleanup.
 
+### One-time person phone split (second number)
+
+DDL 206 (`206-add-person-secondary-phone.xml`) adds nullable
+`persons.phone_secondary` because many members have both a mobile and a landline
+number that used to be stored in one field (`"8408194 / 442091"`).
+
+DML 242 (`242-split-person-secondary-phones.xml`) runs
+`DataSplitSecondaryPersonPhones`, which reads every person row and rewrites
+`phone` + `phone_secondary` through `PersonPhoneNumbers.split`:
+
+- Values holding two numbers separated by `/`, `;` or `,` are split in order;
+  blank parts are skipped, so `"/+31643218851"` promotes the number to `phone`.
+- Each number is normalized to E.164: Suriname national numbers get `+597`
+  (6-digit landlines and 7-digit mobiles alike), bare `597…` gets `+`, and bare
+  Dutch `31…` numbers get `+`. `00` and `+` values keep their digits.
+- A duplicate second number is dropped instead of stored twice.
+- Numbers that cannot be normalized without guessing (leading zero, unknown
+  length such as 8-digit or 9-digit local numbers, repeated-digit placeholders)
+  are stored exactly as typed and logged with the person id for manual review.
+- Rows where both values already matched are left untouched; the summary logs
+  updated/unchanged/skipped/needsReview counts without phone values.
+
+Take a database backup before deploying. The changeset runs once on startup and
+owns the transaction; failures propagate instead of being marked complete.
+Future person saves normalize nothing automatically — the UI's phone inputs
+produce E.164 values.
+
 **CRITICAL:** Each folder (ddl, dml) MUST have its own consolidation changelog file that includes all files in that folder.
 
 ### Structure

@@ -26,13 +26,15 @@ public interface PersonRepository extends JpaRepository<Person, Long>, JpaSpecif
 		String getLastName();
 		String getEmail();
 		String getPhone();
+		String getPhoneSecondary();
 		PersonStatus getStatus();
 		LocalDate getDateOfDeath();
 		boolean getHasAccount();
 	}
 
 	@Query("SELECT p.id AS id, p.firstName AS firstName, p.lastName AS lastName, "
-			+ "p.email AS email, p.phone AS phone, p.status AS status, p.dateOfDeath AS dateOfDeath, "
+			+ "p.email AS email, p.phone AS phone, p.phoneSecondary AS phoneSecondary, "
+			+ "p.status AS status, p.dateOfDeath AS dateOfDeath, "
 			+ "CASE WHEN ul.id IS NULL THEN false ELSE true END AS hasAccount "
 			+ "FROM Person p LEFT JOIN p.userLink ul WHERE p.organizationId = :organizationId "
 			+ "ORDER BY p.firstName, p.lastName, p.id")
@@ -45,9 +47,17 @@ public interface PersonRepository extends JpaRepository<Person, Long>, JpaSpecif
 
 	Optional<Person> findByEmail(String email);
 
+	/** Email is unique across the whole persons table, so conflict checks must not be tenant-scoped. */
+	Optional<Person> findByEmailIgnoreCase(String email);
+
 	@Query("SELECT p FROM Person p WHERE p.organizationId = :organizationId AND LOWER(p.email) = LOWER(:email)")
 	Optional<Person> findByEmailIgnoreCaseAndOrganizationId(
 			@Param("email") String email, @Param("organizationId") Long organizationId);
+
+	@Query("SELECT p FROM Person p WHERE p.organizationId = :organizationId "
+			+ "AND p.idNumber IS NOT NULL AND LOWER(p.idNumber) = LOWER(:idNumber)")
+	List<Person> findByOrganizationIdAndIdNumberIgnoreCase(
+			@Param("organizationId") Long organizationId, @Param("idNumber") String idNumber);
 
 	@Query("SELECT p FROM Person p WHERE p.organizationId = :organizationId AND p.phone = :phone")
 	List<Person> findByPhoneAndOrganizationId(

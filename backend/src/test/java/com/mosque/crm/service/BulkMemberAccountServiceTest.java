@@ -33,6 +33,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.mosque.crm.dto.MemberAccountResultDTO.Status;
+import com.mosque.crm.enums.AccountDeliveryChannel;
 import com.mosque.crm.entity.Organization;
 import com.mosque.crm.entity.PasswordResetToken;
 import com.mosque.crm.entity.Person;
@@ -108,6 +109,9 @@ class BulkMemberAccountServiceTest {
 
         assertThat(result.getStatus()).isEqualTo(Status.CREATED_EMAIL);
         assertThat(result.getUsername()).isEqualTo("member@example.com");
+        assertThat(result.getEmail()).isEqualTo("MEMBER@EXAMPLE.COM");
+        assertThat(result.getPhone()).isEqualTo("+5978123456");
+        assertThat(result.getPhoneSecondary()).isNull();
         var userCaptor = ArgumentCaptor.forClass(User.class);
         var linkCaptor = ArgumentCaptor.forClass(UserMemberLink.class);
         var tokenCaptor = ArgumentCaptor.forClass(PasswordResetToken.class);
@@ -145,6 +149,8 @@ class BulkMemberAccountServiceTest {
         var result = service.create(List.of(1L)).get(0);
 
         assertThat(result.getUsername()).isEqualTo("+5978123456");
+        assertThat(result.getEmail()).isNull();
+        assertThat(result.getPhone()).isEqualTo("+5978123456");
         assertThat(result.getStatus()).isEqualTo(channel == AccountActivationNotifier.Channel.WHATSAPP
                 ? Status.CREATED_WHATSAPP : Status.CREATED_NO_NOTIFICATION);
         var user = ArgumentCaptor.forClass(User.class);
@@ -170,8 +176,7 @@ class BulkMemberAccountServiceTest {
 
     @Test
     void previewAndCreationSkipInactiveMissingContactsAndGlobalContactConflicts() {
-        Person inactive = person(1L, "inactive@example.com", null);
-        inactive.setStatus(PersonStatus.INACTIVE);
+        Person inactive = person(1L, "inactive@example.com", null);        inactive.setStatus(PersonStatus.INACTIVE);
         Person deceased = person(2L, "deceased@example.com", null);
         deceased.setDateOfDeath(java.time.LocalDate.now());
         Person localPhone = person(3L, null, "8123456");
@@ -187,6 +192,11 @@ class BulkMemberAccountServiceTest {
 
         assertThat(service.candidates()).extracting(result -> result.getStatus())
                 .containsExactly(Status.INACTIVE, Status.INACTIVE, Status.NO_VALID_CONTACT, Status.CONTACT_IN_USE);
+        var preview = service.candidates();
+        assertThat(preview.get(0).getEmail()).isEqualTo("inactive@example.com");
+        assertThat(preview.get(0).getPhone()).isNull();
+        assertThat(preview.get(2).getEmail()).isNull();
+        assertThat(preview.get(2).getPhone()).isEqualTo("8123456");
         assertThat(service.create(List.of(1L, 2L, 3L, 4L))).extracting(result -> result.getStatus())
                 .containsExactly(Status.INACTIVE, Status.INACTIVE, Status.NO_VALID_CONTACT, Status.CONTACT_IN_USE);
         verify(users, never()).saveAndFlush(any());
@@ -356,6 +366,79 @@ class BulkMemberAccountServiceTest {
         verifyNoInteractions(notifier, tokens);
     }
 
+    @Test
+    void whatsappFirstPreferenceIsForwardedAndEmailFallbackIsReported() {
+        var person = person(1L, "member@example.com", "+5978123456");
+        when(persons.findForAccountCreation(1L, 7L)).thenReturn(Optional.of(person));
+        when(notifier.deliverWelcome(eq(person), any(User.class), anyString(), eq("+5978123456"),
+                eq(AccountDeliveryChannel.WHATSAPP), eq(true), eq(false)))
+                .thenReturn(AccountActivationNotifier.Channel.EMAIL);
+
+        assertThat(service.create(List.of(1L), AccountDeliveryChannel.WHATSAPP))
+                .extracting(row -> row.getStatus()).containsExactly(Status.CREATED_EMAIL);
+        verify(notifier).deliverWelcome(eq(person), any(User.class), anyString(), eq("+5978123456"),
+                eq(AccountDeliveryChannel.WHATSAPP), eq(true), eq(false));
+    }
+
+    @Test
+    void resendIssuesFreshSetupLinkForLinkedUserWithoutCreatingAnAccount() {
+        var person = person(1L, "member@example.com", "+5978123456");
+        var user = new User();
+        user.setId(99L);
+        user.setOrganizationId(7L);
+        user.setUsername("member@example.com");
+        user.setEmail("member@example.com");
+        user.setAccountEnabled(true);
+        var link = new UserMemberLink();
+        link.setUser(user);
+        link.setPerson(person);
+        when(persons.findForAccountCreation(1L, 7L)).thenReturn(Optional.of(person));
+        when(links.findByPersonId(1L)).thenReturn(Optional.of(link));
+        when(users.findById(99L)).thenReturn(Optional.of(user));
+        when(notifier.deliverWelcome(eq(person), eq(user), anyString(), eq("+5978123456")))
+                .thenReturn(AccountActivationNotifier.Channel.EMAIL);
+
+        var result = service.resend(List.of(1L), AccountDeliveryChannel.EMAIL, true, false).get(0);
+
+        assertThat(result.getStatus()).isEqualTo(Status.RESENT_EMAIL);
+        assertThat(result.getUsername()).isEqualTo("member@example.com");
+        assertThat(result.getEmail()).isEqualTo("member@example.com");
+        assertThat(result.getPhone()).isEqualTo("+5978123456");
+        var tokenCaptor = ArgumentCaptor.forClass(PasswordResetToken.class);
+        verify(tokens).saveAndFlush(tokenCaptor.capture());
+        assertThat(tokenCaptor.getValue().isUsed()).isFalse();
+        verify(users, never()).saveAndFlush(any(User.class));
+        verify(notifier).deliverWelcome(eq(person), eq(user), eq(tokenCaptor.getValue().getToken()),
+                eq("+5978123456"));
+    }
+
+    @Test
+    void resendWithoutLinkedAccountReportsNotResendable() {
+        var person = person(1L, "member@example.com", null);
+        when(persons.findForAccountCreation(1L, 7L)).thenReturn(Optional.of(person));
+        when(links.findByPersonId(1L)).thenReturn(Optional.empty());
+
+        assertThat(service.resend(List.of(1L), AccountDeliveryChannel.EMAIL, true, false))
+                .extracting(row -> row.getStatus()).containsExactly(Status.NOT_RESENDABLE);
+        verify(tokens, never()).saveAndFlush(any());
+        verifyNoInteractions(notifier);
+    }
+
+    @Test
+    void previewCarriesBothPhoneNumbersOfAMember() {
+        Person person = person(1L, null, "+5978123456");
+        person.setPhoneSecondary("+597442091");
+        var projected = candidate(person, false);
+        when(persons.findAccountCandidates(7L)).thenReturn(List.of(projected));
+        when(users.findAccountContacts()).thenReturn(List.of());
+
+        var row = service.candidates().get(0);
+
+        assertThat(row.getStatus()).isEqualTo(Status.ELIGIBLE_WHATSAPP);
+        assertThat(row.getPhone()).isEqualTo("+5978123456");
+        assertThat(row.getPhoneSecondary()).isEqualTo("+597442091");
+    }
+
     private PersonRepository.AccountCandidate candidate(Person person, boolean hasAccount) {
         var candidate = mock(PersonRepository.AccountCandidate.class);
         when(candidate.getId()).thenReturn(person.getId());
@@ -363,6 +446,7 @@ class BulkMemberAccountServiceTest {
         when(candidate.getLastName()).thenReturn(person.getLastName());
         when(candidate.getEmail()).thenReturn(person.getEmail());
         when(candidate.getPhone()).thenReturn(person.getPhone());
+        when(candidate.getPhoneSecondary()).thenReturn(person.getPhoneSecondary());
         when(candidate.getStatus()).thenReturn(person.getStatus());
         when(candidate.getDateOfDeath()).thenReturn(person.getDateOfDeath());
         when(candidate.getHasAccount()).thenReturn(hasAccount);

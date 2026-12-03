@@ -202,6 +202,14 @@
     <include file="db/changelog/changes/ddl/204-add-join-request-message-tracking.xml"/>
     <include file="db/changelog/changes/ddl/205-add-whatsapp-outbound-ack.xml"/>
 
+    <!-- ======================== PERSON CONTACT ======================== -->
+    <include file="db/changelog/changes/ddl/206-add-person-secondary-phone.xml"/>
+
+    <!-- ======================== MEMBER CHANGE REQUESTS ======================== -->
+    <include file="db/changelog/changes/ddl/207-create-person-change-requests.xml"/>
+    <include file="db/changelog/changes/ddl/208-create-family-link-requests.xml"/>
+    <include file="db/changelog/changes/ddl/209-add-family-link-request-contact-details.xml"/>
+
     <!-- ======================== FOREIGN KEYS (loaded LAST) ======================== -->
     <include file="db/changelog/changes/ddl/999-add-all-foreign-keys.xml"/>
 

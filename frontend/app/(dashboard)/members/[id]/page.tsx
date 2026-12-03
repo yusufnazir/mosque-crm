@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter, useParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/Card';
 import Button from '@/components/Button';
 import DateInput from '@/components/DateInput';
@@ -27,12 +28,12 @@ import PaymentReceiptModal from '@/components/PaymentReceiptModal';
 import { Member, RelationshipResponse } from '@/types';
 import { getStatusColor, getLocalizedStatus } from '@/lib/utils';
 import { useDateFormat } from '@/lib/DateFormatContext';
-import FamilyManagementModal from '@/components/FamilyManagementModal';
-import FamilyTree from '@/components/family-tree';
-import ComprehensiveFamilyTree from '@/components/comprehensive-family-tree';
-import GenealogyTree from '@/components/GenealogyTree';
 import { useTranslation } from '@/lib/i18n/LanguageContext';
 import { formatCurrencyAmount } from '@/lib/currencyDisplay';
+
+const FamilyManagementModal = dynamic(() => import('@/components/FamilyManagementModal'));
+const FamilyTree = dynamic(() => import('@/components/family-tree'));
+const GenealogyTree = dynamic(() => import('@/components/GenealogyTree'));
 
 // Helper function to capitalize names properly
 const capitalizeName = (name: string | undefined): string => {
@@ -64,6 +65,8 @@ export default function MemberDetailPage() {
   const [allMembers, setAllMembers] = useState<Member[]>([]);
   const [viewMode, setViewMode] = useState<'immediate' | 'comprehensive'>('immediate');
   const [activeTab, setActiveTab] = useState<'overview' | 'family' | 'finance'>('overview');
+  const [relationships, setRelationships] = useState<RelationshipResponse[]>([]);
+  const [relationshipsRefreshKey, setRelationshipsRefreshKey] = useState(0);
   const [familyTreeTab, setFamilyTreeTab] = useState<'immediate' | 'genealogy'>('immediate');
   const [genealogyData, setGenealogyData] = useState<any>(null);
   const [genealogyLoading, setGenealogyLoading] = useState(false);
@@ -182,6 +185,7 @@ export default function MemberDetailPage() {
 
   // ===== Contribution Types & Currencies loading =====
   useEffect(() => {
+    if (activeTab !== 'finance' && !showPaymentModal && !showExemptionModal) return;
     const loadContributionData = async () => {
       try {
         const [typesData, currData] = await Promise.all([
@@ -195,7 +199,7 @@ export default function MemberDetailPage() {
       }
     };
     loadContributionData();
-  }, []);
+  }, [activeTab, showPaymentModal, showExemptionModal]);
 
   // Helper: get translated name for a contribution type
   const { language: locale } = useTranslation();
@@ -232,7 +236,7 @@ export default function MemberDetailPage() {
 
   // Load available years for the year filter (non-paginated, lightweight)
   useEffect(() => {
-    if (!member?.personId) return;
+    if (activeTab !== 'finance' || !member?.personId) return;
     const loadYears = async () => {
       try {
         const all = await memberPaymentApi.getByPerson(member.personId!);
@@ -252,7 +256,7 @@ export default function MemberDetailPage() {
       }
     };
     loadYears();
-  }, [member?.personId, paymentsRefreshKey]);
+  }, [activeTab, member?.personId, paymentsRefreshKey]);
 
   // Reload paginated payments when page/size/year/refreshKey changes
   useEffect(() => {
@@ -392,50 +396,26 @@ export default function MemberDetailPage() {
   };
 
   useEffect(() => {
-    console.log('MemberDetailPage: useEffect triggered, calling fetchMemberDetails');
     fetchMemberDetails();
   }, [memberId]);
-  // First effect: load memberData when id changes
-  useEffect(() => {
-    // ...existing code to load memberData...
-    // If you already have a memberData loading function, call it here
-    // For example:
-    // loadMemberData(memberId);
-  }, [memberId]);
-
-  // Second effect: fetch relationships only when memberData.personId is available
-  // Effect 1: Load member data when id changes
-  useEffect(() => {
-    // Replace with your member loading logic, e.g.:
-    // memberApi.getById(memberId).then(setMember);
-    // For now, just log for debug:
-    console.log('Effect 1: load member for memberId', memberId);
-  }, [memberId]);
-
-  // Effect 2: Load relationships only when member is loaded
-  useEffect(() => {
-    if (member && member.personId) {
-      console.log('Effect 2: member loaded, calling fetchMemberDetails for relationships');
-      fetchMemberDetails();
-    }
-  }, [member?.personId]);
 
   useEffect(() => {
-    // Fetch all members for the selector
-    const fetchAllMembers = async () => {
-      try {
-        const membersData: any = await memberApi.getAllAdmin();
-        setAllMembers(membersData);
-      } catch (err) {
-        console.log('Failed to load members list');
-      }
-    };
     fetchAllMembers();
   }, []);
+
+  const fetchAllMembers = async () => {
+    try {
+      const membersData: Member[] = await memberApi.getAllAdmin();
+      setAllMembers(membersData);
+    } catch (err) {
+      console.log('Failed to load members list');
+    }
+  };
 
   const fetchMemberDetails = async () => {
     try {
       setLoading(true);
+      setError('');
       // Fetch member data
       let memberData: any = await memberApi.getById(memberId);
       // Always map id to personId
@@ -445,67 +425,10 @@ export default function MemberDetailPage() {
         memberData.status = memberData.membershipStatus;
       }
       setMember(memberData);
-
-      console.log('fetchMemberDetails: about to call relationshipApi.getRelationships, function ref:', relationshipApi.getRelationships);
-      console.log('fetchMemberDetails: about to call /genealogy/persons/' + memberData.personId + '/relationships');
-      if (memberData.personId) {
-        try {
-          console.log('fetchMemberDetails: BEFORE await relationshipApi.getRelationships');
-          const relationships = await relationshipApi.getRelationships(memberData.personId) as RelationshipResponse[];
-          console.log('fetchMemberDetails: AFTER await relationshipApi.getRelationships, response:', relationships);
-          let allMembersData = await memberApi.getAllAdmin() as Member[];
-          // Always map id to personId for all members
-          allMembersData = allMembersData.map(m => ({ ...m, personId: m.id }));
-          console.log('fetchMemberDetails debug:', { relationships, allMembersData });
-
-          // Debug: print allMembersData and relationships for mapping
-          console.log('Mapping relationships: allMembersData', allMembersData);
-          relationships.forEach(rel => {
-            console.log('Relationship:', rel.relationshipType, 'relatedPersonId:', rel.relatedPersonId, typeof rel.relatedPersonId);
-          });
-
-          allMembersData.forEach(m => {
-            console.log('Member:', m.personId, typeof m.personId, m.firstName, m.lastName);
-          });
-
-          // Extract spouse
-          const spouseRel = relationships.find(r => r.relationshipType === 'SPOUSE');
-          const mappedPartner = spouseRel ? allMembersData.find((m: Member) => String(m.personId) === String(spouseRel.relatedPersonId)) || null : null;
-          console.log('Mapped partner:', mappedPartner);
-          setPartner(mappedPartner);
-
-          // Extract parents
-          const fatherRel = relationships.find(r => r.relationshipType === 'FATHER');
-          const motherRel = relationships.find(r => r.relationshipType === 'MOTHER');
-          setFather(fatherRel ? allMembersData.find((m: Member) => String(m.personId) === String(fatherRel.relatedPersonId)) || null : null);
-          setMother(motherRel ? allMembersData.find((m: Member) => String(m.personId) === String(motherRel.relatedPersonId)) || null : null);
-          setParent(fatherRel ? allMembersData.find((m: Member) => String(m.personId) === String(fatherRel.relatedPersonId)) || null : null);
-
-          // Extract children
-          const childRels = relationships.filter(r => r.relationshipType === 'CHILD');
-          const mappedChildren = childRels.length > 0 ? childRels.map(rel => {
-            const child = allMembersData.find((m: Member) => String(m.personId) === String(rel.relatedPersonId));
-            console.log('Mapped child for rel', rel.relatedPersonId, ':', child);
-            return child;
-          }).filter(Boolean) as Member[] : [];
-          setChildren(mappedChildren);
-        } catch (err) {
-          console.error('Error fetching genealogy relationships:', err);
-          console.log('No genealogy relationships found, using legacy structure');
-        }
-      }
-      
-
-      
       // Fetch exemptions and assignments for this member (payments are loaded via useEffect on member.personId)
       if (memberData.personId) {
         loadMemberExemptions(memberData.personId);
         loadMemberAssignments(memberData.personId);
-      }
-
-      // Fallback to legacy structure if no genealogy relationships found
-      if (!partner && !parent && children.length === 0) {
-        // Legacy fallback removed: Member type does not support parentId, partnerId, children
       }
     } catch (err: any) {
       setError(err.message || 'Failed to load member details');
@@ -513,6 +436,39 @@ export default function MemberDetailPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!member?.personId) return;
+    let cancelled = false;
+    setRelationships([]);
+    setGenealogyData(null);
+
+    const loadRelationships = async () => {
+      try {
+        const data = await relationshipApi.getRelationships(Number(member.personId));
+        if (!cancelled) setRelationships(data);
+      } catch (err) {
+        if (!cancelled) console.error('Error fetching genealogy relationships:', err);
+      }
+    };
+    loadRelationships();
+    return () => { cancelled = true; };
+  }, [member?.personId, relationshipsRefreshKey]);
+
+  useEffect(() => {
+    const findMember = (relationship: RelationshipResponse) =>
+      allMembers.find(candidate => String(candidate.id) === String(relationship.relatedPersonId));
+    const spouse = relationships.find(relationship => relationship.relationshipType === 'SPOUSE');
+    const father = relationships.find(relationship => relationship.relationshipType === 'FATHER');
+    const mother = relationships.find(relationship => relationship.relationshipType === 'MOTHER');
+    const mappedFather = father ? findMember(father) || null : null;
+    setPartner(spouse ? findMember(spouse) || null : null);
+    setFather(mappedFather);
+    setParent(mappedFather);
+    setMother(mother ? findMember(mother) || null : null);
+    setChildren(relationships.filter(relationship => relationship.relationshipType === 'CHILD')
+      .map(findMember).filter((child): child is Member => Boolean(child)));
+  }, [relationships, allMembers]);
 
   const fetchGenealogyGraph = async () => {
     if (!member?.personId) return;
@@ -536,10 +492,10 @@ export default function MemberDetailPage() {
 
   // Fetch genealogy data when genealogy tab is selected
   useEffect(() => {
-    if (familyTreeTab === 'genealogy' && !genealogyData && member?.personId) {
+    if (activeTab === 'family' && familyTreeTab === 'genealogy' && !genealogyData && member?.personId) {
       fetchGenealogyGraph();
     }
-  }, [familyTreeTab, member?.personId]);
+  }, [activeTab, familyTreeTab, genealogyData, member?.personId]);
 
   if (loading) {
     return (
@@ -707,6 +663,18 @@ export default function MemberDetailPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
                 <div>
                   <label className="block text-sm font-medium text-gray-500 mb-1">
+                    {t('member_edit.first_name')}
+                  </label>
+                  <p className="text-gray-900">{member.firstName || t('member_detail.not_provided')}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-500 mb-1">
+                    {t('member_edit.last_name')}
+                  </label>
+                  <p className="text-gray-900">{member.lastName || t('member_detail.not_provided')}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-500 mb-1">
                     {t('member_detail.email')}
                   </label>
                   <p className="text-gray-900">{member.email || t('member_detail.not_provided')}</p>
@@ -716,6 +684,9 @@ export default function MemberDetailPage() {
                     {t('member_detail.phone')}
                   </label>
                   <p className="text-gray-900">{member.phone || t('member_detail.not_provided')}</p>
+                  {member.phoneSecondary && (
+                    <p className="text-gray-600">{member.phoneSecondary}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-500 mb-1">
@@ -1300,7 +1271,7 @@ export default function MemberDetailPage() {
         <FamilyManagementModal
           member={member}
           onClose={() => setShowFamilyModal(false)}
-          onUpdate={fetchMemberDetails}
+          onUpdate={() => { fetchMemberDetails(); fetchAllMembers(); setRelationshipsRefreshKey(key => key + 1); }}
         />
       )}
 

@@ -32,6 +32,7 @@ import com.mosque.crm.entity.Person;
 import com.mosque.crm.entity.Role;
 import com.mosque.crm.entity.User;
 import com.mosque.crm.entity.UserMemberLink;
+import com.mosque.crm.enums.AccountDeliveryChannel;
 import com.mosque.crm.enums.PersonStatus;
 import com.mosque.crm.multitenancy.TenantContext;
 import com.mosque.crm.repository.OrganizationRepository;
@@ -94,7 +95,7 @@ public class BulkMemberAccountService {
             Long organizationId = requireOrganization("member_account.view");
             List<AccountDetails> details = persons.findAccountCandidates(organizationId).stream()
                     .map(person -> details(person.getId(), person.getFirstName(), person.getLastName(),
-                            person.getEmail(), person.getPhone(), person.getHasAccount(),
+                            person.getEmail(), person.getPhone(), person.getPhoneSecondary(), person.getHasAccount(),
                             person.getStatus() == PersonStatus.ACTIVE && person.getDateOfDeath() == null))
                     .toList();
             if (details.stream().noneMatch(AccountDetails::needsAccount)) {
@@ -153,10 +154,29 @@ public class BulkMemberAccountService {
     }
 
     public List<MemberAccountResultDTO> create(List<Long> personIds) {
+        return create(personIds, AccountDeliveryChannel.EMAIL, true, false);
+    }
+
+    public List<MemberAccountResultDTO> create(List<Long> personIds, AccountDeliveryChannel preferredChannel) {
+        return create(personIds, preferredChannel, true, false);
+    }
+
+    /**
+     * Creates the accounts and delivers each activation link, preferring the requested channel and
+     * carrying only the selected documents.
+     *
+     * @param preferredChannel channel tried first; the other one is used as fallback
+     * @param attachGuide      attach the member guide when it can be rendered
+     * @param attachTerms      attach the active membership terms when there is one
+     */
+    public List<MemberAccountResultDTO> create(List<Long> personIds, AccountDeliveryChannel preferredChannel,
+            boolean attachGuide, boolean attachTerms) {
         if (personIds == null || personIds.isEmpty() || personIds.size() > 10
                 || personIds.stream().anyMatch(id -> id == null || id <= 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select between 1 and 10 members");
         }
+        AccountDeliveryChannel preferred = preferredChannel == null
+                ? AccountDeliveryChannel.EMAIL : preferredChannel;
         Long organizationId = Objects.requireNonNull(transactions.execute(transaction -> {
             Long scope = requireOrganization("member_account.manage");
             memberRole(scope);
@@ -181,27 +201,116 @@ public class BulkMemberAccountService {
                 results.add(new MemberAccountResultDTO(personId, null, null, Status.FAILED));
                 continue;
             }
-            MemberAccountResultDTO result = pending.result();
-            if (pending.user() != null) {
-                // Send only after the account, link and setup token have committed.
-                try {
-                    AccountActivationNotifier.Channel channel = notifier.deliverWelcome(
-                            pending.person(), pending.user(), pending.setupToken(),
-                            internationalPhone(pending.person().getPhone()));
-                    result.setStatus(switch (channel) {
+            results.add(deliverActivation(pending, preferred, attachGuide, attachTerms, false));
+        }
+        return results;
+    }
+
+    /**
+     * Re-sends a fresh activation link to members that already have an account.
+     *
+     * <p>No account, member link or role is created — only a new 72-hour set-password token for
+     * the linked user, so a resend never depends on whether the previous link is still valid. The
+     * requested channel and attachment selection apply exactly as during creation.</p>
+     */
+    public List<MemberAccountResultDTO> resend(List<Long> personIds, AccountDeliveryChannel preferredChannel,
+            boolean attachGuide, boolean attachTerms) {
+        if (personIds == null || personIds.isEmpty() || personIds.size() > 10
+                || personIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select between 1 and 10 members");
+        }
+        AccountDeliveryChannel preferred = preferredChannel == null
+                ? AccountDeliveryChannel.EMAIL : preferredChannel;
+        Long organizationId = Objects.requireNonNull(transactions.execute(transaction ->
+                requireOrganization("member_account.manage")));
+        List<MemberAccountResultDTO> results = new ArrayList<>();
+        for (Long personId : new LinkedHashSet<>(personIds)) {
+            PendingActivation pending;
+            try {
+                pending = Objects.requireNonNull(transactions.execute(transaction -> {
+                    if (!organizationId.equals(requireOrganization("member_account.manage"))) {
+                        throw new AccessDeniedException("Organization changed during resend");
+                    }
+                    return prepareResend(personId, organizationId);
+                }));
+            } catch (DataAccessException | IllegalArgumentException e) {
+                log.error("Activation link resend failed for organization={} person={}", organizationId, personId, e);
+                results.add(new MemberAccountResultDTO(personId, null, null, Status.FAILED));
+                continue;
+            }
+            results.add(deliverActivation(pending, preferred, attachGuide, attachTerms, true));
+        }
+        return results;
+    }
+
+    /**
+     * Sends the activation link only when the row prepared a user and token, and maps the delivered
+     * channel to the per-operation status ({@code CREATED_*} or {@code RESENT_*}).
+     */
+    private MemberAccountResultDTO deliverActivation(PendingActivation pending,
+            AccountDeliveryChannel preferred, boolean attachGuide, boolean attachTerms, boolean resent) {
+        MemberAccountResultDTO result = pending.result();
+        if (pending.user() == null) {
+            return result;
+        }
+        Long personId = result.getPersonId();
+        try {
+            // Send only after the account/token have committed.
+            AccountActivationNotifier.Channel channel =
+                    preferred == AccountDeliveryChannel.EMAIL && attachGuide && !attachTerms
+                            ? notifier.deliverWelcome(pending.person(), pending.user(),
+                                    pending.setupToken(), internationalPhone(pending.person().getPhone()))
+                            : notifier.deliverWelcome(pending.person(), pending.user(),
+                                    pending.setupToken(), internationalPhone(pending.person().getPhone()),
+                                    preferred, attachGuide, attachTerms);
+            result.setStatus(resent
+                    ? switch (channel) {
+                        case EMAIL -> Status.RESENT_EMAIL;
+                        case WHATSAPP -> Status.RESENT_WHATSAPP;
+                        case MANUAL -> Status.RESENT_NO_NOTIFICATION;
+                    }
+                    : switch (channel) {
                         case EMAIL -> Status.CREATED_EMAIL;
                         case WHATSAPP -> Status.CREATED_WHATSAPP;
                         case MANUAL -> Status.CREATED_NO_NOTIFICATION;
                     });
-                } catch (DataAccessException | IllegalStateException e) {
-                    log.error("Bulk account committed but notification failed for organization={} person={}",
-                            organizationId, personId, e);
-                    result.setStatus(Status.CREATED_NO_NOTIFICATION);
-                }
-            }
-            results.add(result);
+        } catch (DataAccessException | IllegalStateException e) {
+            log.error("Activation link committed but notification failed for person={} ({})", personId,
+                    resent ? "resend" : "creation", e);
+            result.setStatus(resent ? Status.RESENT_NO_NOTIFICATION : Status.CREATED_NO_NOTIFICATION);
         }
-        return results;
+        return result;
+    }
+
+    /** Re-issues the set-password token for an already linked user, or reports why it cannot. */
+    private PendingActivation prepareResend(Long personId, Long organizationId) {
+        Person person = persons.findForAccountCreation(personId, organizationId).orElse(null);
+        if (person == null) {
+            return new PendingActivation(new MemberAccountResultDTO(personId, null, null, Status.NOT_FOUND),
+                    null, null, null);
+        }
+        UserMemberLink link = links.findByPersonId(personId).orElse(null);
+        Long userId = link == null || link.getUser() == null ? null : link.getUser().getId();
+        User user = userId == null ? null : users.findById(userId).orElse(null);
+        if (user == null || !user.isAccountEnabled()) {
+            return new PendingActivation(new MemberAccountResultDTO(personId, personName(person), null,
+                    trimToNull(person.getEmail()), trimToNull(person.getPhone()),
+                    trimToNull(person.getPhoneSecondary()), Status.NOT_RESENDABLE),
+                    null, null, null);
+        }
+        String setupToken = UUID.randomUUID().toString();
+        tokens.saveAndFlush(new PasswordResetToken(user, setupToken, LocalDateTime.now().plusHours(72)));
+        log.info("Re-issued activation link organization={} person={} user={}",
+                organizationId, personId, user.getId());
+        return new PendingActivation(new MemberAccountResultDTO(personId, personName(person),
+                user.getUsername(), trimToNull(person.getEmail()), trimToNull(person.getPhone()),
+                trimToNull(person.getPhoneSecondary()), Status.ALREADY_HAS_ACCOUNT),
+                person, user, setupToken);
+    }
+
+    private String personName(Person person) {
+        return ((person.getFirstName() == null ? "" : person.getFirstName()) + " "
+                + (person.getLastName() == null ? "" : person.getLastName())).trim();
     }
 
     private PendingActivation createOne(Long personId, Long organizationId) {
@@ -248,7 +357,8 @@ public class BulkMemberAccountService {
 
     private MemberAccountResultDTO evaluate(Person person) {
         AccountDetails details = details(person.getId(), person.getFirstName(), person.getLastName(),
-                person.getEmail(), person.getPhone(), links.findByPersonId(person.getId()).isPresent(),
+                person.getEmail(), person.getPhone(), person.getPhoneSecondary(),
+                links.findByPersonId(person.getId()).isPresent(),
                 person.getStatus() == PersonStatus.ACTIVE && person.getDateOfDeath() == null);
         boolean conflict = details.needsAccount() && authorization.withoutOrganizationFilter(() ->
                 users.existsByAccountContact(details.username(), details.email())
@@ -259,11 +369,12 @@ public class BulkMemberAccountService {
     }
 
     private AccountDetails details(Long id, String firstName, String lastName, String rawEmail, String rawPhone,
-            boolean hasAccount, boolean active) {
+            String rawPhoneSecondary, boolean hasAccount, boolean active) {
         String name = ((firstName == null ? "" : firstName) + " "
                 + (lastName == null ? "" : lastName)).trim();
         return new AccountDetails(id, name, normalizedEmail(rawEmail), internationalPhone(rawPhone),
-                rawPhone, hasAccount, active);
+                rawPhone, trimToNull(rawEmail), trimToNull(rawPhone), trimToNull(rawPhoneSecondary),
+                hasAccount, active);
     }
 
     private MemberAccountResultDTO result(AccountDetails person, boolean contactInUse) {
@@ -279,7 +390,16 @@ public class BulkMemberAccountService {
         } else {
             status = person.email() != null ? Status.ELIGIBLE_EMAIL : Status.ELIGIBLE_WHATSAPP;
         }
-        return new MemberAccountResultDTO(person.id(), person.name(), person.username(), status);
+        return new MemberAccountResultDTO(person.id(), person.name(), person.username(), person.displayEmail(),
+                person.displayPhone(), person.displayPhoneSecondary(), status);
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private String normalizedEmail(String raw) {
@@ -322,6 +442,7 @@ public class BulkMemberAccountService {
     }
 
     private record AccountDetails(Long id, String name, String email, String phone, String rawPhone,
+            String displayEmail, String displayPhone, String displayPhoneSecondary,
             boolean hasAccount, boolean active) {
         String username() {
             return email != null ? email : phone;

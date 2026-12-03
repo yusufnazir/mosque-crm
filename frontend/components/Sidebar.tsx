@@ -77,6 +77,16 @@ const allNavItems: NavItem[] = [
       </svg>
     )
   },
+  {
+    name: 'Member Change Requests',
+    href: '/member-change-requests',
+    permission: 'member_request.view',
+    icon: (
+      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+      </svg>
+    )
+  },
   { 
     name: 'Family Tree', 
     href: '/family-tree', 
@@ -377,7 +387,7 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   { labelKey: undefined, hrefs: ['/dashboard'] },
-  { labelKey: 'sidebar.group_members', hrefs: ['/members', '/member-accounts', '/member-requests', '/groups'] },
+  { labelKey: 'sidebar.group_members', hrefs: ['/members', '/member-accounts', '/member-requests', '/member-change-requests', '/groups'] },
   { labelKey: 'sidebar.group_finance', hrefs: ['/contributions/types', '/expenses', '/currencies'] },
   { labelKey: 'sidebar.group_operations', hrefs: ['/reports', '/events', '/directory', '/import', '/export', '/communications', '/whatsapp', '/documents'] },
   { labelKey: 'sidebar.group_personal', hrefs: ['/profile', '/my-businesses', '/inbox'] },

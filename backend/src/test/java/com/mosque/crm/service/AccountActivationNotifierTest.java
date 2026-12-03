@@ -1,5 +1,6 @@
 package com.mosque.crm.service;
 
+import java.util.List;
 import java.util.Optional;
 import java.io.StringReader;
 
@@ -27,12 +28,15 @@ import com.mosque.crm.entity.Organization;
 import com.mosque.crm.entity.Person;
 import com.mosque.crm.entity.User;
 import com.mosque.crm.entity.WhatsAppChannel;
+import com.mosque.crm.enums.AccountDeliveryChannel;
 import com.mosque.crm.repository.OrganizationRepository;
 import com.mosque.crm.waha.WahaClient;
 import com.mosque.crm.waha.WahaSessionStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -40,6 +44,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -72,16 +77,93 @@ class AccountActivationNotifierTest {
         when(languages.resolve(12L, 7L)).thenReturn("nl");
         when(configuration.getAppName()).thenReturn("Test CRM");
         when(configuration.getAppBaseUrl()).thenReturn("http://example.test");
-        when(emails.sendWelcomeEmail("member@example.com", "Member", "member@example.com",
-                "Test CRM", "setup-token", "nl")).thenReturn(accepted);
-        doReturn(accepted ? AccountActivationNotifier.Channel.EMAIL : AccountActivationNotifier.Channel.WHATSAPP)
-                .when(notifier).deliver(anyString(), anyString(), anyString(), anyString(), anyBoolean(),
-                        anyString(), anyLong());
+        when(organizationRepository.findById(7L)).thenReturn(Optional.empty());
+        when(messageTemplateService.documentsFor(isNull(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(List.of());
+        when(emails.sendWelcomeEmail(eq("member@example.com"), eq("Member"), eq("member@example.com"),
+                eq("Test CRM"), eq("setup-token"), eq("nl"), anyList())).thenReturn(accepted);
+        if (!accepted) {
+            WhatsAppChannel channel = new WhatsAppChannel();
+            channel.setId(5L);
+            channel.setLabel("Members");
+            channel.setWahaSession("members");
+            WhatsAppEnqueueResultDTO queued = new WhatsAppEnqueueResultDTO();
+            queued.setQueued(1);
+            when(wahaSettings.effective()).thenReturn(new WahaProperties());
+            when(wahaClient.isConfigured()).thenReturn(true);
+            when(channelService.requireChannel(isNull(), anyString())).thenReturn(channel);
+            when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
+            when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(queued);
+        }
 
         assertThat(notifier.deliverWelcome(person, user, "setup-token", "+5978123456"))
                 .isEqualTo(accepted ? AccountActivationNotifier.Channel.EMAIL : AccountActivationNotifier.Channel.WHATSAPP);
-        verify(notifier).deliver("Member Example", "+5978123456", "member@example.com",
-                "http://example.test/reset-password?token=setup-token", accepted, "nl", 7L);
+        if (accepted) {
+            verify(emails).sendWelcomeEmail("member@example.com", "Member", "member@example.com",
+                    "Test CRM", "setup-token", "nl", List.of());
+        } else {
+            ArgumentCaptor<WhatsAppEnqueueRequest> request = ArgumentCaptor.forClass(WhatsAppEnqueueRequest.class);
+            verify(outboundService).enqueue(request.capture(), isNull());
+            assertThat(request.getValue().getTemplate()).contains("Stel uw wachtwoord in");
+        }
+    }
+
+    @Test
+    void whatsappFirstQueuesTheLinkBeforeUsingEmail() {
+        User user = new User();
+        user.setId(12L);
+        user.setOrganizationId(3L);
+        user.setUsername("member@example.com");
+        user.setEmail("member@example.com");
+        Person person = new Person();
+        person.setFirstName("Member");
+        person.setLastName("Example");
+        Organization organization = new Organization("Example");
+        WhatsAppEnqueueResultDTO result = new WhatsAppEnqueueResultDTO();
+        result.setQueued(1);
+        WhatsAppChannel channel = new WhatsAppChannel();
+        channel.setId(5L);
+        channel.setLabel("Members");
+        channel.setWahaSession("members");
+        when(languages.resolve(12L, 3L)).thenReturn("en");
+        when(configuration.getAppBaseUrl()).thenReturn("http://example.test");
+        when(wahaSettings.effective()).thenReturn(new WahaProperties());
+        when(wahaClient.isConfigured()).thenReturn(true);
+        when(channelService.requireChannel(isNull(), anyString())).thenReturn(channel);
+        when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
+        when(organizationRepository.findById(3L)).thenReturn(Optional.of(organization));
+        when(messageTemplateService.documentsFor(organization, "en", true, false)).thenReturn(List.of());
+        when(outboundService.enqueue(any(WhatsAppEnqueueRequest.class), isNull())).thenReturn(result);
+
+        assertThat(notifier.deliverWelcome(person, user, "setup-token", "+5978542222",
+                AccountDeliveryChannel.WHATSAPP)).isEqualTo(AccountActivationNotifier.Channel.WHATSAPP);
+
+        verifyNoInteractions(emails);
+    }
+
+    @Test
+    void whatsappFirstFallsBackToEmailWhenWhatsAppIsUnavailable() {
+        User user = new User();
+        user.setId(12L);
+        user.setOrganizationId(3L);
+        user.setUsername("member@example.com");
+        user.setEmail("member@example.com");
+        Person person = new Person();
+        person.setFirstName("Member");
+        person.setLastName("Example");
+        when(languages.resolve(12L, 3L)).thenReturn("en");
+        when(configuration.getAppBaseUrl()).thenReturn("http://example.test");
+        when(configuration.getAppName()).thenReturn("Test CRM");
+        when(wahaSettings.effective()).thenReturn(new WahaProperties());
+        when(wahaClient.isConfigured()).thenReturn(false);
+        when(organizationRepository.findById(3L)).thenReturn(Optional.empty());
+        when(messageTemplateService.documentsFor(isNull(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(List.of());
+        when(emails.sendWelcomeEmail(eq("member@example.com"), eq("Member"), eq("member@example.com"),
+                eq("Test CRM"), eq("setup-token"), eq("en"), anyList())).thenReturn(true);
+
+        assertThat(notifier.deliverWelcome(person, user, "setup-token", "+5978542222",
+                AccountDeliveryChannel.WHATSAPP)).isEqualTo(AccountActivationNotifier.Channel.EMAIL);
     }
 
     @Test

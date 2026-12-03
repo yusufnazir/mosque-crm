@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from '@/lib/i18n/LanguageContext';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
 import { authApi, portalApi, preferencesApi, profileImageApi } from '@/lib/api';
+import { useAuth } from '@/lib/auth/AuthContext';
 import ToastNotification from '@/components/ToastNotification';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/Card';
 import { Member } from '@/types';
@@ -24,6 +25,7 @@ interface UserProfile {
 }
 
 export default function AccountPage() {
+  const { user, loading: authLoading } = useAuth();
   const { t, language, syncLanguageWithBackend } = useTranslation();
   const { formatDate } = useDateFormat();
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -45,8 +47,35 @@ export default function AccountPage() {
 
   useEffect(() => {
     fetchProfile();
-    fetchMemberProfile();
   }, []);
+
+  // Member profile needs the hydrated /api/me personId — auth.<domain> and this
+  // tenant subdomain are different origins, so localStorage alone is not reliable.
+  const fetchMemberProfile = useCallback(async () => {
+    // Only attempt to fetch member profile if the user has a linked personId
+    const personId = user?.personId ?? localStorage.getItem('personId');
+    const memberId = localStorage.getItem('memberId');
+    if (!personId && !memberId) {
+      // Admin users or users without member profiles - skip silently
+      return;
+    }
+    try {
+      const profileData: any = await portalApi.getProfile();
+      setMemberProfile(profileData);
+      // Set profile image URL if available
+      if (profileData.profileImageUrl) {
+        setProfileImageUrl(profileData.profileImageUrl + '?t=' + Date.now());
+      }
+    } catch (error) {
+      // Member profile not linked - this is OK for admin users
+      console.log('No member profile linked to this user');
+    }
+  }, [user?.personId]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    fetchMemberProfile();
+  }, [authLoading, fetchMemberProfile]);
 
   useEffect(() => {
     preferencesApi.get().then((preferences) => {
@@ -86,27 +115,6 @@ export default function AccountPage() {
       console.error('Failed to fetch profile:', error);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchMemberProfile = async () => {
-    // Only attempt to fetch member profile if the user has a linked personId
-    const personId = localStorage.getItem('personId');
-    const memberId = localStorage.getItem('memberId');
-    if (!personId && !memberId) {
-      // Admin users or users without member profiles - skip silently
-      return;
-    }
-    try {
-      const profileData: any = await portalApi.getProfile();
-      setMemberProfile(profileData);
-      // Set profile image URL if available
-      if (profileData.profileImageUrl) {
-        setProfileImageUrl(profileData.profileImageUrl + '?t=' + Date.now());
-      }
-    } catch (error) {
-      // Member profile not linked - this is OK for admin users
-      console.log('No member profile linked to this user');
     }
   };
 

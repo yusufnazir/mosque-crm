@@ -19,6 +19,8 @@ export interface CurrentUser {
   organizationHandle?: string;
   superAdmin: boolean;
   personId?: string;
+  /** Full name of the linked member (falls back to the username in the UI). */
+  displayName?: string;
   permissions: string[];
   roles: string[];
   selectedOrganizationId?: number;
@@ -162,6 +164,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data: CurrentUser = await response.json();
       setUser(data);
       setPermissionSet(new Set(data.permissions ?? []));
+
+      // Mirror the linked person id into THIS origin's localStorage. Sign-in normally
+      // happens on auth.<domain>, whose localStorage is a different origin store, so
+      // consumers that read localStorage['personId'] on the tenant subdomain would
+      // otherwise treat a linked member as unlinked.
+      if (data.personId) {
+        localStorage.setItem('personId', data.personId);
+      } else {
+        localStorage.removeItem('personId');
+      }
 
       // Restore super admin's persisted organization selection from backend
       if (data.superAdmin && data.selectedOrganizationId && data.selectedOrganizationName) {

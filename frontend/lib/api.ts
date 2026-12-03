@@ -447,6 +447,10 @@ export interface AgeGenderBucket {
 }
 
 export interface MemberFilterCriteria {
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phone?: string;
   statuses?: string[];
   gender?: string;
   minAge?: number;
@@ -462,12 +466,28 @@ export type MemberAccountStatus =
   | 'ELIGIBLE_EMAIL' | 'ELIGIBLE_WHATSAPP' | 'ALREADY_HAS_ACCOUNT' | 'INACTIVE'
   | 'NO_VALID_CONTACT' | 'CONTACT_IN_USE' | 'NOT_FOUND'
   | 'CREATED_EMAIL' | 'CREATED_WHATSAPP' | 'CREATED_NO_NOTIFICATION'
+  | 'RESENT_EMAIL' | 'RESENT_WHATSAPP' | 'RESENT_NO_NOTIFICATION' | 'NOT_RESENDABLE'
   | 'PLAN_LIMIT_REACHED' | 'FAILED';
+
+/** Channel the activation link is tried on first; the other one is the fallback. */
+export type MemberAccountChannel = 'EMAIL' | 'WHATSAPP';
+
+export interface MemberAccountCreateOptions {
+  /** Channel tried first; the other one is used as the fallback. */
+  preferredChannel?: MemberAccountChannel;
+  /** Attach the member guide PDF when it can be rendered. */
+  attachGuide?: boolean;
+  /** Attach the active membership terms / user policy PDF when one exists. */
+  attachTerms?: boolean;
+}
 
 export interface MemberAccountResult {
   personId: number;
   name: string | null;
   username: string | null;
+  email: string | null;
+  phone: string | null;
+  phoneSecondary: string | null;
   status: MemberAccountStatus;
 }
 
@@ -480,12 +500,27 @@ function requireMemberAccountResults(
   return result;
 }
 
+function memberAccountPayload(personIds: number[], options: MemberAccountCreateOptions) {
+  return {
+    personIds,
+    preferredChannel: options.preferredChannel ?? 'EMAIL',
+    attachGuide: options.attachGuide ?? true,
+    attachTerms: options.attachTerms ?? false,
+  };
+}
+
 export const memberApi = {
   getAccountCandidates: () =>
     ApiClient.get<MemberAccountResult[] | PlanRestriction | SubscriptionInactive>('/admin/members/accounts/candidates')
       .then(requireMemberAccountResults),
-  createAccounts: (personIds: number[]) =>
-    ApiClient.post<MemberAccountResult[] | PlanRestriction | SubscriptionInactive>('/admin/members/accounts', { personIds })
+  createAccounts: (personIds: number[], options: MemberAccountCreateOptions = {}) =>
+    ApiClient.post<MemberAccountResult[] | PlanRestriction | SubscriptionInactive>(
+      '/admin/members/accounts', memberAccountPayload(personIds, options))
+      .then(requireMemberAccountResults),
+  /** Re-sends a fresh activation link to members that already have an account. */
+  resendAccounts: (personIds: number[], options: MemberAccountCreateOptions = {}) =>
+    ApiClient.post<MemberAccountResult[] | PlanRestriction | SubscriptionInactive>(
+      '/admin/members/accounts/resend', memberAccountPayload(personIds, options))
       .then(requireMemberAccountResults),
   getAll: (queryParams?: string) => {
     const url = queryParams ? `/persons?${queryParams}` : '/persons';
@@ -512,6 +547,10 @@ export const memberApi = {
     if (params.direction) searchParams.set('direction', params.direction);
     const f = params.filters;
     if (f) {
+      if (f.firstName?.trim()) searchParams.set('firstName', f.firstName.trim());
+      if (f.lastName?.trim()) searchParams.set('lastName', f.lastName.trim());
+      if (f.email?.trim()) searchParams.set('email', f.email.trim());
+      if (f.phone?.trim()) searchParams.set('phone', f.phone.trim());
       if (f.statuses?.length) f.statuses.forEach(s => searchParams.append('statuses', s));
       if (f.gender) searchParams.set('gender', f.gender);
       if (f.minAge !== undefined) searchParams.set('minAge', String(f.minAge));

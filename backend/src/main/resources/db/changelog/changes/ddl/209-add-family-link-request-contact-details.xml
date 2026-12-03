@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <changeSet id="c4e9a7d2-8b16-4f5a-b0d3-6e21f9c8a4b7" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="family_link_requests"/>
+            <not><columnExists tableName="family_link_requests" columnName="email"/></not>
+        </preConditions>
+        <comment>Optional contact details for the person a member asks to add to their family</comment>
+        <addColumn tableName="family_link_requests">
+            <column name="email" type="VARCHAR(100)"/>
+            <column name="phone" type="VARCHAR(30)"/>
+            <column name="phone_secondary" type="VARCHAR(30)"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

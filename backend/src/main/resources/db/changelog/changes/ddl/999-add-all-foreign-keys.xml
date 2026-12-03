@@ -1468,4 +1468,48 @@
         </createIndex>
     </changeSet>
 
+    <changeSet id="b1000099-9990-0000-0000-000000000022" author="mosque-crm" runAlways="false">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="person_change_requests"/>
+            <tableExists tableName="persons"/>
+            <tableExists tableName="organizations"/>
+            <not>
+                <foreignKeyConstraintExists foreignKeyName="fk_pcr_person"/>
+            </not>
+        </preConditions>
+        <comment>A profile change request belongs to one organization and one member</comment>
+        <addForeignKeyConstraint constraintName="fk_pcr_org"
+            baseTableName="person_change_requests" baseColumnNames="organization_id"
+            referencedTableName="organizations" referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <addForeignKeyConstraint constraintName="fk_pcr_person"
+            baseTableName="person_change_requests" baseColumnNames="person_id"
+            referencedTableName="persons" referencedColumnNames="id"
+            onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="b1000099-9990-0000-0000-000000000023" author="mosque-crm" runAlways="false">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="family_link_requests"/>
+            <tableExists tableName="persons"/>
+            <tableExists tableName="organizations"/>
+            <not>
+                <foreignKeyConstraintExists foreignKeyName="fk_flr_requester"/>
+            </not>
+        </preConditions>
+        <comment>A family link request belongs to one organization, one requester and an optional matched member</comment>
+        <addForeignKeyConstraint constraintName="fk_flr_org"
+            baseTableName="family_link_requests" baseColumnNames="organization_id"
+            referencedTableName="organizations" referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <addForeignKeyConstraint constraintName="fk_flr_requester"
+            baseTableName="family_link_requests" baseColumnNames="requester_person_id"
+            referencedTableName="persons" referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <addForeignKeyConstraint constraintName="fk_flr_matched_person"
+            baseTableName="family_link_requests" baseColumnNames="matched_person_id"
+            referencedTableName="persons" referencedColumnNames="id"
+            onDelete="SET NULL"/>
+    </changeSet>
+
 </databaseChangeLog>

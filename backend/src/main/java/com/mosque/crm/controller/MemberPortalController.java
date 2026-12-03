@@ -68,6 +68,8 @@ public class MemberPortalController {
         result.put("lastName", capitalize(person.getLastName()));
         result.put("email", emptyToNull(person.getEmail()));
         result.put("phone", emptyToNull(person.getPhone()));
+        result.put("phoneSecondary", emptyToNull(person.getPhoneSecondary()));
+        result.put("idNumber", emptyToNull(person.getIdNumber()));
         result.put("gender", emptyToNull(person.getGender()));
         result.put("dateOfBirth", person.getDateOfBirth() != null ? person.getDateOfBirth().toString() : null);
         result.put("dateOfDeath", person.getDateOfDeath() != null ? person.getDateOfDeath().toString() : null);

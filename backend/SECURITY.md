@@ -180,7 +180,10 @@ search filters, rendering 50 rows per page. Statuses match using OR; no selected
 statuses means all statuses. **All eligible** covers matching members
 across all pages, not just the current page. Selections are retained across pages
 and filter changes; **Create selected** includes all selected members, even hidden ones.
-Creation: `POST /admin/members/accounts` with `{"personIds":[123,124]}` (1-10 IDs).
+Creation: `POST /admin/members/accounts` with
+`{"personIds":[123,124],"preferredChannel":"WHATSAPP","attachGuide":true,"attachTerms":false}`
+(1-10 IDs; `preferredChannel` is `EMAIL` or `WHATSAPP`, default `EMAIL`; `attachGuide` defaults
+to `true`, `attachTerms` to `false`).
 Every creation rechecks organization, eligibility and authorization. Each account,
 member link and 72-hour password-setup token commits in a separate transaction
 before notifying the member. Organization/person locks serialize bulk creation
@@ -188,10 +191,25 @@ and retries cannot create a second linked account.
 
 The UI processes one member per sequential request with confirmation, progress
 and per-member results. Keep the page open until completion; leaving the page
-stops future requests but does not undo completed accounts. Notifications reuse
-the localized welcome flow: email acceptance first, WhatsApp fallback through
-the existing queue, opt-outs and rate limits. Acceptance/queueing does not prove
-final delivery. Notification failure is shown separately from account creation;
+stops future requests but does not undo completed accounts. Existing accounts
+can be re-sent from the same screen, per row or for the current selection:
+`POST /admin/members/accounts/resend` takes the same body as creation, never
+creates an account, link or role, and only issues a fresh 72-hour setup token
+for the already linked user before delivering it with the selected channel and
+attachments. Members without a linked, enabled account are reported as
+`NOT_RESENDABLE`; outcomes are `RESENT_EMAIL`, `RESENT_WHATSAPP` or
+`RESENT_NO_NOTIFICATION`. Notifications reuse
+the localized welcome flow and follow the administrator's **Preferred channel**
+choice: `EMAIL` tries the email first and falls back to the WhatsApp queue;
+`WHATSAPP` queues WhatsApp first and falls back to email when the member has a
+usable address and WhatsApp is unavailable (not configured, no/invalid number,
+session or queue rejection). Opt-outs and rate limits still apply. Acceptance/queueing does not prove
+final delivery. The administrator selects the attachments on the same screen:
+**member guide** (default on) and **membership terms / user policy** (default off;
+requires an active terms version). Only documents that actually exist are attached and
+announced: email receives them as separate PDFs on the attachment-capable mail endpoint
+(falling back to the message without them only when the mail service rejects the payload),
+WhatsApp receives guide and terms merged into one PDF. Notification failure is shown separately from account creation;
 the existing activation-link log supports manual sharing. Database failures
 are logged and returned per member rather than reported as successful creation.
 No accounts or messages are created by deploying this feature alone.

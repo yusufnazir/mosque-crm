@@ -163,8 +163,10 @@ export default function Header({ onMenuToggle }: HeaderProps) {
     await authApi.changePassword({ oldPassword, newPassword });
   };
 
+  const displayName = user?.displayName || user?.username;
+
   const initials = user
-    ? (user.username?.[0] || 'U').toUpperCase()
+    ? (displayName?.[0] || 'U').toUpperCase()
     : 'U';
 
   // Determine role display
@@ -338,7 +340,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
               <div className="hidden text-left sm:block">
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium text-gray-800">
-                    {user?.username ?? 'User'}
+                    {displayName ?? 'User'}
                   </p>
                   {isSuperAdmin && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
@@ -369,7 +371,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
                 {/* Mobile-only: show user info in dropdown */}
                 <div className="border-b border-gray-100 px-4 py-2.5 sm:hidden">
                   <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium text-gray-800">{user?.username ?? 'User'}</p>
+                    <p className="text-sm font-medium text-gray-800">{displayName ?? 'User'}</p>
                     {isSuperAdmin && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
                         Super Admin

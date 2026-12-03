@@ -20,6 +20,7 @@ interface MemberFormData {
   lastName: string;
   email: string;
   phone: string;
+  phoneSecondary: string;
   dateOfBirth: string;
   gender: 'MALE' | 'FEMALE';
   address: string;
@@ -63,6 +64,7 @@ export default function EditMemberPage() {
     lastName: '',
     email: '',
     phone: '',
+    phoneSecondary: '',
     dateOfBirth: '',
     gender: 'MALE',
     address: '',
@@ -129,6 +131,7 @@ export default function EditMemberPage() {
         lastName: data.lastName || '',
         email: data.email || '',
         phone: phoneForEditing(data.phone || ''),
+        phoneSecondary: phoneForEditing(data.phoneSecondary || ''),
         dateOfBirth: data.dateOfBirth || '',
         gender: data.gender || 'MALE',
         address: data.address || '',
@@ -228,6 +231,10 @@ export default function EditMemberPage() {
       setError(t('register_member.phone_invalid'));
       return;
     }
+    if (formData.phoneSecondary && !isValidPhoneNumber(formData.phoneSecondary)) {
+      setError(t('register_member.phone_invalid'));
+      return;
+    }
 
     setLoading(true);
     try {
@@ -245,6 +252,8 @@ export default function EditMemberPage() {
       cleanData.id = String(memberId);
       // Always send accountEnabled flag (matches MemberDTO)
       cleanData.accountEnabled = accountEnabled;
+      // Send the secondary phone even when empty so it can be cleared
+      cleanData.phoneSecondary = formData.phoneSecondary;
 
       await memberApi.update(memberId, cleanData);
       router.push(`/members/${memberId}`);
@@ -378,6 +387,27 @@ export default function EditMemberPage() {
                         </button>
                       </div>
                     )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      {t('member_detail.phone_secondary')}
+                    </label>
+                    <PhoneInput
+                      international
+                      name="phoneSecondary"
+                      value={/^\+\d+$/.test(formData.phoneSecondary) ? formData.phoneSecondary : undefined}
+                      onChange={(value) => setFormData((prev) => ({ ...prev, phoneSecondary: value ?? '' }))}
+                      defaultCountry={defaultPhoneCountry}
+                      labels={phoneLabels}
+                      countrySelectComponent={CountrySelectWithFlags}
+                      countrySelectProps={{
+                        searchPlaceholder: t('register_member.phone_country_search'),
+                        noResultsLabel: t('register_member.phone_country_empty'),
+                      }}
+                      placeholder={t('register_member.phone_placeholder')}
+                      className="phone-field w-full px-4 py-2 border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-emerald-500 focus-within:border-emerald-500"
+                    />
                   </div>
 
                   <div>

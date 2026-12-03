@@ -42,7 +42,15 @@ public class MemberController {
     @PostMapping("/accounts")
     public ResponseEntity<List<MemberAccountResultDTO>> createAccounts(
             @Valid @RequestBody BulkMemberAccountRequest request) {
-        return ResponseEntity.ok(bulkMemberAccountService.create(request.getPersonIds()));
+        return ResponseEntity.ok(bulkMemberAccountService.create(request.getPersonIds(),
+                request.getPreferredChannel(), request.isAttachGuide(), request.isAttachTerms()));
+    }
+
+    @PostMapping("/accounts/resend")
+    public ResponseEntity<List<MemberAccountResultDTO>> resendAccounts(
+            @Valid @RequestBody BulkMemberAccountRequest request) {
+        return ResponseEntity.ok(bulkMemberAccountService.resend(request.getPersonIds(),
+                request.getPreferredChannel(), request.isAttachGuide(), request.isAttachTerms()));
     }
 
     @GetMapping

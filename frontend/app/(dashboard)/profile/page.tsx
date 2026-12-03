@@ -4,8 +4,10 @@ import { useEffect, useState, useRef } from 'react';
 import FamilyTree from '@/components/family-tree';
 import GenealogyTree from '@/components/GenealogyTree';
 import ComprehensiveFamilyTree from '@/components/comprehensive-family-tree';
+import MemberSelfService from '@/components/MemberSelfService';
 import { relationshipApi, memberApi, profileImageApi } from '@/lib/api';
 import { useTranslation } from '@/lib/i18n/LanguageContext';
+import { useAuth } from '@/lib/auth/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/Card';
 import { portalApi } from '@/lib/api';
 import { Member } from '@/types';
@@ -13,6 +15,7 @@ import { getStatusColor, getLocalizedStatus } from '@/lib/utils';
 import { useDateFormat } from '@/lib/DateFormatContext';
 
 export default function ProfilePage() {
+  const { user, loading: authLoading } = useAuth();
   const [profile, setProfile] = useState<Member | null>(null);
   const { formatDate } = useDateFormat();
   const [loading, setLoading] = useState(true);
@@ -51,9 +54,12 @@ export default function ProfilePage() {
     const { t } = useTranslation();
 
   useEffect(() => {
+    // Wait until AuthContext has hydrated the session from /api/me. Sign-in usually
+    // happens on auth.<domain>, a different origin, so localStorage on this tenant
+    // subdomain may be empty even for a linked member — use the session's personId.
+    if (authLoading) return;
     const fetchData = async () => {
-      // Only attempt to fetch member profile if the user has a linked memberId
-      const personId = localStorage.getItem('personId');
+      const personId = user?.personId ?? localStorage.getItem('personId');
       const memberId = localStorage.getItem('memberId');
       if (!personId && !memberId) {
         setLoading(false);
@@ -122,7 +128,7 @@ export default function ProfilePage() {
     };
 
     fetchData();
-  }, []);
+  }, [authLoading, user?.personId]);
 
   const handleProfileImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -312,6 +318,9 @@ export default function ProfilePage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Member self-service: request a profile change or add a family member */}
+      <MemberSelfService profile={profile} />
 
       {/* Family Tree Tabs */}
       {profile && (

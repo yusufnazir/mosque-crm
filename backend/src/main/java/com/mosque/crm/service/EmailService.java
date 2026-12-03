@@ -187,6 +187,19 @@ public class EmailService {
      * @return true only when the mail service accepted the message, not proof of delivery
      */
     public boolean sendWelcomeEmail(String toEmail, String firstName, String username, String appName, String setupToken, String locale) {
+        return sendWelcomeEmail(toEmail, firstName, username, appName, setupToken, locale, List.of());
+    }
+
+    /**
+     * Same welcome email, carrying the documents the administrator selected.
+     *
+     * <p>The attachment endpoint takes an HTML body, so the plain-text template is wrapped to keep
+     * its line breaks; an empty list keeps the historical JSON call exactly as it was.</p>
+     *
+     * @param attachments guide and/or membership terms as Base64 PDFs (may be empty)
+     * @return true only when the mail service accepted the message, not proof of delivery
+     */
+    public boolean sendWelcomeEmail(String toEmail, String firstName, String username, String appName, String setupToken, String locale, List<EmailAttachment> attachments) {
         if (toEmail == null || toEmail.isEmpty()) {
             log.warn("Cannot send welcome email: no email address provided.");
             return false;
@@ -215,6 +228,20 @@ public class EmailService {
         // Prepare email content
         String emailSubject = getWelcomeSubject(locale, appName);
         String emailBody = buildWelcomeEmailBody(firstName, username, setupUrl, appName, locale);
+
+        if (attachments != null && !attachments.isEmpty()) {
+            EmailDelivery delivery = sendTemplateEmail(toEmail, emailSubject, welcomeHtml(emailBody), attachments);
+            if (delivery.sent()) {
+                log.info("Welcome email with {} attachment(s) sent to: {}", attachments.size(), toEmail);
+                if (delivery.attachmentsDropped()) {
+                    log.warn("Welcome email to {} went out without its attachment(s): {}",
+                            toEmail, delivery.reason());
+                }
+                return true;
+            }
+            fallbackWelcomeLog(toEmail, emailSubject, emailBody, setupUrl);
+            return false;
+        }
 
         // Prepare request payload
         Map<String, Object> payload = new HashMap<>();
@@ -261,6 +288,14 @@ public class EmailService {
             return "Welkom bij " + appName;
         }
         return "Welcome to " + appName;
+    }
+
+    /** The plain-text welcome body as an HTML block whose line breaks survive the mail service. */
+    private String welcomeHtml(String text) {
+        String escaped = text == null ? ""
+                : text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        return "<div style=\"white-space:pre-wrap;font-family:Arial,sans-serif;font-size:14px;color:#1C1917\">"
+                + escaped + "</div>";
     }
 
     private void fallbackWelcomeLog(String toEmail, String subject, String body, String setupUrl) {

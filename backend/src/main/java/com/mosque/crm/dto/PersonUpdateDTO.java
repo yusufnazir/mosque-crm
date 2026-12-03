@@ -13,6 +13,7 @@ public class PersonUpdateDTO {
     private LocalDate dateOfDeath;
     private String email;
     private String phone;
+    private String phoneSecondary;
     private String address;
     private String city;
     private String country;
@@ -87,6 +88,14 @@ public class PersonUpdateDTO {
 
     public void setPhone(String phone) {
         this.phone = phone;
+    }
+
+    public String getPhoneSecondary() {
+        return phoneSecondary;
+    }
+
+    public void setPhoneSecondary(String phoneSecondary) {
+        this.phoneSecondary = phoneSecondary;
     }
 
     public String getAddress() {

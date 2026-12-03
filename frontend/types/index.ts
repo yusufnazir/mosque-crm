@@ -7,6 +7,7 @@ export interface Member {
   lastName?: string;
   email?: string;
   phone?: string;
+  phoneSecondary?: string;
   gender?: string;
   dateOfBirth?: string;
   address?: string;
@@ -59,6 +60,8 @@ export interface PersonSearchResult {
   email?: string;
   status?: string;
   phone?: string;
+  gender?: string;
+  dateOfBirth?: string;
   profileImageUrl?: string;
 }
 

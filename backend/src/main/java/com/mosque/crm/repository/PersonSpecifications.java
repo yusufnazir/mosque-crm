@@ -3,6 +3,7 @@ package com.mosque.crm.repository;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.springframework.data.jpa.domain.Specification;
 
@@ -10,6 +11,7 @@ import com.mosque.crm.dto.MemberFilterCriteria;
 import com.mosque.crm.entity.Person;
 
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 
@@ -29,16 +31,20 @@ public final class PersonSpecifications {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
+            addContainsPredicate(predicates, root, cb, "firstName", criteria.getFirstName());
+            addContainsPredicate(predicates, root, cb, "lastName", criteria.getLastName());
+            addContainsPredicate(predicates, root, cb, "email", criteria.getEmail());
+            addContainsPredicate(predicates, root, cb, "phone", criteria.getPhone());
+
             // Status filter
             if (criteria.getStatuses() != null && !criteria.getStatuses().isEmpty()) {
                 predicates.add(root.get("status").as(String.class).in(criteria.getStatuses()));
             }
 
-            // Gender filter
+            // Gender filter — stored values are GEDCOM codes (M/F) or words (MALE/FEMALE),
+            // so accept every spelling the UI and importers can produce.
             if (criteria.getGender() != null && !criteria.getGender().isBlank()) {
-                predicates.add(cb.equal(
-                        cb.lower(root.get("gender")),
-                        criteria.getGender().toLowerCase()));
+                predicates.add(cb.lower(root.get("gender")).in(genderVariants(criteria.getGender())));
             }
 
             // Age range filter (derived from dateOfBirth)
@@ -97,6 +103,26 @@ public final class PersonSpecifications {
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));
+        };
+    }
+
+    private static void addContainsPredicate(List<Predicate> predicates, Root<Person> root,
+            CriteriaBuilder cb, String field, String value) {
+        if (value == null || value.isBlank()) return;
+        String escaped = value.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        predicates.add(cb.like(cb.lower(root.get(field)), "%" + escaped + "%", '\\'));
+    }
+
+    /**
+     * Stored gender values vary (GEDCOM M/F/V from imports, MALE/FEMALE from the form).
+     * Normalize the requested gender to every lowercase spelling that means the same thing.
+     */
+    private static List<String> genderVariants(String gender) {
+        return switch (gender.trim().toLowerCase(Locale.ROOT)) {
+            case "male", "m" -> List.of("male", "m");
+            case "female", "f", "v" -> List.of("female", "f", "v");
+            default -> List.of("other", "o", "u", "unknown");
         };
     }
 }

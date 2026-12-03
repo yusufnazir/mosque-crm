@@ -302,6 +302,7 @@ public class PersonService {
         person.setDateOfDeath(createDTO.getDateOfDeath());
         person.setEmail(createDTO.getEmail());
         person.setPhone(createDTO.getPhone());
+        person.setPhoneSecondary(createDTO.getPhoneSecondary());
         person.setAddress(createDTO.getAddress());
         person.setCity(createDTO.getCity());
         person.setCountry(createDTO.getCountry());
@@ -346,6 +347,9 @@ public class PersonService {
         }
         if (updateDTO.getPhone() != null) {
             person.setPhone(updateDTO.getPhone());
+        }
+        if (updateDTO.getPhoneSecondary() != null) {
+            person.setPhoneSecondary(updateDTO.getPhoneSecondary());
         }
         if (updateDTO.getAddress() != null) {
             person.setAddress(updateDTO.getAddress());
@@ -447,6 +451,7 @@ public class PersonService {
         dto.setDateOfDeath(person.getDateOfDeath());
         dto.setEmail(person.getEmail());
         dto.setPhone(person.getPhone());
+        dto.setPhoneSecondary(person.getPhoneSecondary());
         dto.setAddress(person.getAddress());
         dto.setCity(person.getCity());
         dto.setCountry(person.getCountry());

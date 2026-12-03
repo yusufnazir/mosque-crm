@@ -767,7 +767,8 @@ public class MessageTemplateService {
         request.setRecipientType("CUSTOM");
         request.setPhones(List.of(phone));
         request.setChannelId(channel.getId());
-        request.setProfile(WhatsAppOutboundMessage.Profile.CONVERSATION);
+        // Membership decisions are notifications, not replies to a live conversation.
+        request.setProfile(WhatsAppOutboundMessage.Profile.COLD);
         request.setDefaultCountryCode(wahaSettingsService.effective().getDefaultCountryCode());
         request.setTemplate(body);
         if (attachment != null) {
@@ -927,10 +928,38 @@ public class MessageTemplateService {
     }
 
     /**
+     * The documents an administrator explicitly selected for a member account message — the
+     * member guide and/or the active membership terms — as separate email attachments. A
+     * selected document that cannot be rendered (or does not exist, e.g. no active terms
+     * version) is simply left out, so the caller can report exactly what travelled.
+     */
+    public List<EmailAttachment> documentsFor(Organization organization, String language,
+                                              boolean attachGuide, boolean attachTerms) {
+        List<EmailAttachment> attachments = new ArrayList<>();
+        if (organization == null) {
+            return attachments;
+        }
+        if (attachGuide) {
+            EmailAttachment guide = memberGuideService.attachment(organization, language);
+            if (guide != null) {
+                attachments.add(guide);
+            }
+        }
+        if (attachTerms) {
+            EmailAttachment terms = termsAttachment(organization, language);
+            if (terms != null) {
+                attachments.add(terms);
+            }
+        }
+        return attachments;
+    }
+
+    /**
      * WhatsApp carries one document per message, so the guide and the terms are merged into a
      * single PDF when a message has both. Email keeps them as separate attachments.
      */
-    private EmailAttachment whatsAppDocument(List<EmailAttachment> documents, String language) {        if (documents.isEmpty()) {
+    public EmailAttachment whatsAppDocument(List<EmailAttachment> documents, String language) {
+        if (documents.isEmpty()) {
             return null;
         }
         if (documents.size() == 1) {

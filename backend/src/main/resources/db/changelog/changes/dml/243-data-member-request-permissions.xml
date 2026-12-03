@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Member change requests: profile edits and family link requests that a member submits for
+        tenant-admin approval. Ids continue after message_template.manage (95).
+    -->
+
+    <changeSet id="e6a1c9f0-2b84-4d73-8c15-9f0a3b7d4e01" author="mosque-crm">
+        <comment>Permissions for member change requests</comment>
+        <customChange class="com.mosque.crm.liquibase.DataPermission">
+            <param name="id"><![CDATA[96]]></param>
+            <param name="code"><![CDATA[member_request.view]]></param>
+            <param name="description"><![CDATA[View member profile change and family link requests]]></param>
+            <param name="category"><![CDATA[member_request]]></param>
+        </customChange>
+        <customChange class="com.mosque.crm.liquibase.DataPermission">
+            <param name="id"><![CDATA[97]]></param>
+            <param name="code"><![CDATA[member_request.manage]]></param>
+            <param name="description"><![CDATA[Approve or reject member profile change and family link requests]]></param>
+            <param name="category"><![CDATA[member_request]]></param>
+        </customChange>
+    </changeSet>
+
+    <changeSet id="e6a1c9f0-2b84-4d73-8c15-9f0a3b7d4e02" author="mosque-crm">
+        <comment>Grant member change requests to ADMIN roles/templates and add them to every assignable pool</comment>
+        <sql>
+            INSERT IGNORE INTO role_permissions (role_id, permission_id)
+            SELECT r.id, p.id FROM roles r
+            JOIN permissions p ON p.code IN ('member_request.view', 'member_request.manage')
+            WHERE r.name = 'ADMIN';
+
+            INSERT IGNORE INTO role_template_permissions (template_id, permission_id)
+            SELECT t.id, p.id FROM role_templates t
+            JOIN permissions p ON p.code IN ('member_request.view', 'member_request.manage')
+            WHERE t.name = 'ADMIN';
+
+            INSERT IGNORE INTO role_assignable_permissions (role_id, permission_id)
+            SELECT r.id, p.id FROM roles r
+            JOIN permissions p ON p.code IN ('member_request.view', 'member_request.manage')
+            WHERE r.name != 'SUPER_ADMIN';
+
+            INSERT IGNORE INTO role_template_assignable_permissions (template_id, permission_id)
+            SELECT t.id, p.id FROM role_templates t
+            JOIN permissions p ON p.code IN ('member_request.view', 'member_request.manage')
+            WHERE t.name != 'SUPER_ADMIN';
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

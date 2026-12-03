@@ -15,6 +15,7 @@ import com.mosque.crm.entity.Person;
 import com.mosque.crm.entity.User;
 import com.mosque.crm.entity.WhatsAppChannel;
 import com.mosque.crm.entity.WhatsAppOutboundMessage;
+import com.mosque.crm.enums.AccountDeliveryChannel;
 import com.mosque.crm.repository.OrganizationRepository;
 import com.mosque.crm.util.PhoneUtils;
 import com.mosque.crm.waha.WahaClient;
@@ -79,17 +80,77 @@ public class AccountActivationNotifier {
     }
 
     public Channel deliverWelcome(Person person, User user, String setupToken, String rawPhone) {
+        return deliverWelcome(person, user, setupToken, rawPhone, AccountDeliveryChannel.EMAIL, true, false);
+    }
+
+    public Channel deliverWelcome(Person person, User user, String setupToken, String rawPhone,
+                                  AccountDeliveryChannel preferredChannel) {
+        return deliverWelcome(person, user, setupToken, rawPhone, preferredChannel, true, false);
+    }
+
+    /**
+     * Delivers the welcome / set-password link, trying the preferred channel first and carrying
+     * only the documents the administrator selected.
+     *
+     * <p>{@link AccountDeliveryChannel#EMAIL} keeps the historical behaviour: an accepted email wins,
+     * WhatsApp is the fallback. {@link AccountDeliveryChannel#WHATSAPP} queues the link on WhatsApp
+     * first and only falls back to email when the member has a usable address and WhatsApp could
+     * not be used — so the link is never silently lost.</p>
+     *
+     * <p>The selected documents that actually exist travel with the message: as separate PDFs on
+     * email, merged into one document on WhatsApp. A selected document that cannot be rendered is
+     * left out rather than announced.</p>
+     *
+     * @param attachGuide attach the member guide when it can be rendered
+     * @param attachTerms attach the active membership terms when there is one
+     */
+    public Channel deliverWelcome(Person person, User user, String setupToken, String rawPhone,
+                                  AccountDeliveryChannel preferredChannel,
+                                  boolean attachGuide, boolean attachTerms) {
         String language = messageLanguageService.resolve(user.getId(), user.getOrganizationId());
-        boolean emailed = false;
-        if (user.getEmail() != null && !user.getEmail().isBlank()) {
-            emailed = emailService.sendWelcomeEmail(user.getEmail(), person.getFirstName(),
-                    user.getUsername(), configurationService.getAppName(), setupToken, language);
-        }
         String name = ((person.getFirstName() == null ? "" : person.getFirstName()) + " "
                 + (person.getLastName() == null ? "" : person.getLastName())).trim();
-        return deliver(name, rawPhone, user.getUsername(),
-                configurationService.getAppBaseUrl() + "/reset-password?token=" + setupToken,
-                emailed, language, user.getOrganizationId());
+        String activationUrl = configurationService.getAppBaseUrl() + "/reset-password?token=" + setupToken;
+        boolean hasEmail = user.getEmail() != null && !user.getEmail().isBlank();
+        Organization organization = user.getOrganizationId() == null ? null
+                : organizationRepository.findById(user.getOrganizationId()).orElse(null);
+        // Only documents that really exist are announced in the message.
+        List<EmailAttachment> documents = messageTemplateService.documentsFor(organization, language,
+                attachGuide, attachTerms);
+        boolean guideAttached = documents.stream()
+                .anyMatch(document -> memberGuideService.filename(language).equals(document.getFilename()));
+        boolean termsAttached = !documents.isEmpty() && documents.size() > (guideAttached ? 1 : 0);
+        EmailAttachment whatsAppDocument = documents.isEmpty() ? null
+                : messageTemplateService.whatsAppDocument(documents, language);
+        if (preferredChannel == AccountDeliveryChannel.WHATSAPP) {
+            DeliveryAttempt whatsapp = attemptWhatsApp(name, rawPhone, user.getUsername(), activationUrl,
+                    organization, whatsAppDocument, guideAttached, termsAttached, language);
+            if (whatsapp.channel() == Channel.WHATSAPP) {
+                return Channel.WHATSAPP;
+            }
+            boolean emailed = hasEmail && emailService.sendWelcomeEmail(user.getEmail(), person.getFirstName(),
+                    user.getUsername(), configurationService.getAppName(), setupToken, language, documents);
+            if (emailed) {
+                return Channel.EMAIL;
+            }
+            String who = name.isBlank() ? "member without a name" : name;
+            logManual(who, whatsapp.reason() == null ? "email could not be sent" : whatsapp.reason(),
+                    user.getUsername(), activationUrl);
+            return Channel.MANUAL;
+        }
+        boolean emailed = hasEmail && emailService.sendWelcomeEmail(user.getEmail(), person.getFirstName(),
+                user.getUsername(), configurationService.getAppName(), setupToken, language, documents);
+        if (emailed) {
+            return Channel.EMAIL;
+        }
+        DeliveryAttempt whatsapp = attemptWhatsApp(name, rawPhone, user.getUsername(), activationUrl,
+                organization, whatsAppDocument, guideAttached, termsAttached, language);
+        if (whatsapp.channel() == Channel.WHATSAPP) {
+            return Channel.WHATSAPP;
+        }
+        String who = name.isBlank() ? "member without a name" : name;
+        logManual(who, whatsapp.reason(), user.getUsername(), activationUrl);
+        return Channel.MANUAL;
     }
 
     /**
@@ -124,40 +185,59 @@ public class AccountActivationNotifier {
         }
 
         String who = personName == null || personName.isBlank() ? "member without a name" : personName;
+        Organization organization = organizationId == null ? null
+                : organizationRepository.findById(organizationId).orElse(null);
+        EmailAttachment document = organization == null ? null
+                : documentTemplateKey == null
+                        ? memberGuideService.attachment(organization, language)
+                        : messageTemplateService.whatsAppDocumentFor(documentTemplateKey, organization, language);
+        boolean withGuide = document != null;
+        boolean withTerms = document != null
+                && !document.getFilename().equals(memberGuideService.filename(language));
+        DeliveryAttempt attempt = attemptWhatsApp(who, rawPhone, username, activationUrl,
+                organization, document, withGuide, withTerms, language);
+        if (attempt.channel() == Channel.WHATSAPP) {
+            return Channel.WHATSAPP;
+        }
+        logManual(who, attempt.reason(), username, activationUrl);
+        return Channel.MANUAL;
+    }
+
+    /**
+     * Attempts the WhatsApp delivery only. Queueing problems are logged with their warning level,
+     * but the manual-share WARN line is left to the caller so a successful email fallback does not
+     * also claim the link was lost.
+     *
+     * @param organization   receiver organization (may be {@code null}; used for the message text)
+     * @param document       the single document WhatsApp may carry, or {@code null}
+     * @param withGuide      whether the message should announce the member guide
+     * @param withTerms      whether the message should announce the membership terms
+     */
+    private DeliveryAttempt attemptWhatsApp(String who, String rawPhone, String username,
+                                            String activationUrl, Organization organization,
+                                            EmailAttachment document, boolean withGuide, boolean withTerms,
+                                            String language) {
         String phone = normalizePhone(rawPhone);
 
         if (phone == null) {
             String why = rawPhone == null || rawPhone.isBlank()
                     ? "no phone number on file"
                     : "the phone number '" + rawPhone + "' is not a valid international number";
-            logManual(who, why, username, activationUrl);
-            return Channel.MANUAL;
+            return new DeliveryAttempt(Channel.MANUAL, why);
         }
 
         if (!wahaClient.isConfigured()) {
-            logManual(who, "WhatsApp is not configured on this installation", username, activationUrl);
-            return Channel.MANUAL;
+            return new DeliveryAttempt(Channel.MANUAL, "WhatsApp is not configured on this installation");
         }
 
         WhatsAppChannel channel;
         try {
             channel = channelService.requireChannel(null, WhatsAppChannelService.FLOW_NOTIFICATIONS);
         } catch (IllegalArgumentException e) {
-            logManual(who, e.getMessage(), username, activationUrl);
-            return Channel.MANUAL;
+            return new DeliveryAttempt(Channel.MANUAL, e.getMessage());
         }
 
         try {
-            Organization organization = organizationId == null ? null
-                    : organizationRepository.findById(organizationId).orElse(null);
-            // A member without email never sees the approval email, so the document(s) travel with
-            // this WhatsApp message — in the same language as the message itself.
-            EmailAttachment guide = organization == null ? null
-                    : documentTemplateKey == null
-                            ? memberGuideService.attachment(organization, language)
-                            : messageTemplateService.whatsAppDocumentFor(documentTemplateKey, organization, language);
-            boolean withTerms = guide != null
-                    && !guide.getFilename().equals(memberGuideService.filename(language));
             String organizationName = organization == null || organization.getName() == null
                     ? ""
                     : organization.getName();
@@ -169,11 +249,11 @@ public class AccountActivationNotifier {
             request.setProfile(WhatsAppOutboundMessage.Profile.CONVERSATION);
             request.setDefaultCountryCode(wahaSettings.effective().getDefaultCountryCode());
             request.setTemplate(buildMessage(organizationName, username, activationUrl, language,
-                    guide != null, withTerms));
-            if (guide != null) {
-                request.setMediaFilename(guide.getFilename());
-                request.setMediaMimetype(guide.getContentType());
-                request.setMediaBase64(guide.getBase64Content());
+                    withGuide, withTerms));
+            if (document != null) {
+                request.setMediaFilename(document.getFilename());
+                request.setMediaMimetype(document.getContentType());
+                request.setMediaBase64(document.getBase64Content());
             }
 
             WhatsAppEnqueueResultDTO result = outboundService.enqueue(request, null);
@@ -186,19 +266,21 @@ public class AccountActivationNotifier {
                     log.info("Activation link for {} queued on WhatsApp via channel '{}' ({})",
                             who, channel.getLabel(), PhoneUtils.mask(phone));
                 }
-                return Channel.WHATSAPP;
+                return new DeliveryAttempt(Channel.WHATSAPP, null);
             }
 
             String reason = result.getSkipped().isEmpty()
                     ? "the number could not be queued"
                     : skippedReason(result.getSkipped().get(0));
-            logManual(who, "WhatsApp could not be used: " + reason, username, activationUrl);
-            return Channel.MANUAL;
+            return new DeliveryAttempt(Channel.MANUAL, "WhatsApp could not be used: " + reason);
         } catch (Exception e) {
             log.error("Failed to queue the activation link for {} on WhatsApp: {}", who, e.getMessage(), e);
-            logManual(who, "queueing the WhatsApp message failed", username, activationUrl);
-            return Channel.MANUAL;
+            return new DeliveryAttempt(Channel.MANUAL, "queueing the WhatsApp message failed");
         }
+    }
+
+    /** Outcome of a WhatsApp-only attempt; {@code reason} explains a {@link Channel#MANUAL} result. */
+    private record DeliveryAttempt(Channel channel, String reason) {
     }
 
     private String skippedReason(WhatsAppSkippedRecipientDTO skipped) {
@@ -257,6 +339,10 @@ public class AccountActivationNotifier {
                         ? "\n\nIn de bijlage vindt u de ledenhandleiding."
                         : "\n\nThe member guide is attached.");
             }
+        } else if (withTerms) {
+            message.append(dutch
+                    ? "\n\nIn de bijlage vindt u de lidmaatschapsvoorwaarden."
+                    : "\n\nThe membership terms are attached.");
         }
         return message.toString();
     }

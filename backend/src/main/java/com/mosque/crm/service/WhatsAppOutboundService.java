@@ -425,7 +425,14 @@ public class WhatsAppOutboundService {
         }
         WhatsAppOutboundMessage message = next.get(0);
         String profile = effectiveProfile(message.getChannelId(), message.getRecipientPhone(), message.getProfile());
-        LocalDateTime earliest = sentAt.plusSeconds(randomDelaySeconds(profile));
+        int pacingSeconds = randomDelaySeconds(profile);
+        int bodySeconds = message.getRenderedBody() == null
+                ? 0
+                : Math.min(60, Math.max(0, (message.getRenderedBody().length() - 120) / 20));
+        int mediaSeconds = message.hasMedia()
+                ? ThreadLocalRandom.current().nextInt(20, 41)
+                : 0;
+        LocalDateTime earliest = sentAt.plusSeconds(pacingSeconds + bodySeconds + mediaSeconds);
         if (message.getNextAttemptAt() == null || message.getNextAttemptAt().isBefore(earliest)) {
             message.setNextAttemptAt(earliest);
             outboundRepository.save(message);

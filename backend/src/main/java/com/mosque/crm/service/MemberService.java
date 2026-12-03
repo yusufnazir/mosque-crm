@@ -107,6 +107,7 @@ public class MemberService {
         person.setLastName(memberDTO.getLastName());
         person.setEmail(memberDTO.getEmail());
         person.setPhone(memberDTO.getPhone());
+        person.setPhoneSecondary(trimToNull(memberDTO.getPhoneSecondary()));
         person.setGender(memberDTO.getGender());
         person.setDateOfBirth(memberDTO.getDateOfBirth());
         person.setAddress(memberDTO.getAddress());
@@ -138,6 +139,7 @@ public class MemberService {
                 person.setLastName(memberDTO.getLastName());
                 person.setEmail(memberDTO.getEmail());
                 person.setPhone(memberDTO.getPhone());
+                person.setPhoneSecondary(trimToNull(memberDTO.getPhoneSecondary()));
                 person.setGender(memberDTO.getGender());
                 person.setDateOfBirth(memberDTO.getDateOfBirth());
                 person.setAddress(memberDTO.getAddress());
@@ -324,6 +326,14 @@ public class MemberService {
         return (a != null && !a.isBlank()) ? a : b;
     }
 
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private MemberDTO convertPersonToDTO(Person person) {
         MemberDTO dto = new MemberDTO();
         dto.setId(person.getId().toString());
@@ -331,6 +341,7 @@ public class MemberService {
         dto.setLastName(com.mosque.crm.util.PersonNameUtil.normalize(person.getLastName()));
         dto.setEmail(person.getEmail());
         dto.setPhone(person.getPhone());
+        dto.setPhoneSecondary(person.getPhoneSecondary());
         dto.setGender(person.getGender());
         dto.setDateOfBirth(person.getDateOfBirth());
         dto.setDateOfDeath(person.getDateOfDeath());

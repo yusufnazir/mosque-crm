@@ -103,6 +103,10 @@ export default function FilterPanel({ criteria, onChange, onClear }: FilterPanel
   };
 
   const hasActiveFilters =
+    criteria.firstName?.trim() ||
+    criteria.lastName?.trim() ||
+    criteria.email?.trim() ||
+    criteria.phone?.trim() ||
     (criteria.statuses?.length ?? 0) > 0 ||
     criteria.gender ||
     criteria.minAge !== undefined ||
@@ -180,54 +184,6 @@ export default function FilterPanel({ criteria, onChange, onClear }: FilterPanel
                 <span className="text-xs text-gray-700">{t(`common.status_${s.toLowerCase()}`) || s}</span>
               </label>
             ))}
-          </div>
-        </div>
-
-        {/* Gender */}
-        <div>
-          <p className="text-xs font-medium text-gray-600 mb-1">{t('members.filter_gender')}</p>
-          <div className="flex gap-3">
-            {(['', 'male', 'female', 'other'] as const).map(g => (
-              <label key={g} className="flex items-center gap-1 cursor-pointer">
-                <input
-                  type="radio"
-                  className="text-emerald-700"
-                  name="filter-gender"
-                  value={g}
-                  checked={(criteria.gender ?? '') === g}
-                  onChange={() => onChange({ ...criteria, gender: g || undefined })}
-                />
-                <span className="text-xs text-gray-700">
-                  {g === '' ? t('common.all') : t(`common.gender_${g}`) || g}
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        {/* Age range */}
-        <div>
-          <p className="text-xs font-medium text-gray-600 mb-1">{t('members.filter_age')}</p>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min={0}
-              max={150}
-              placeholder="Min"
-              value={criteria.minAge ?? ''}
-              onChange={e => onChange({ ...criteria, minAge: e.target.value ? Number(e.target.value) : undefined })}
-              className="w-16 border border-gray-300 rounded px-2 py-1 text-xs"
-            />
-            <span className="text-gray-400 text-xs">–</span>
-            <input
-              type="number"
-              min={0}
-              max={150}
-              placeholder="Max"
-              value={criteria.maxAge ?? ''}
-              onChange={e => onChange({ ...criteria, maxAge: e.target.value ? Number(e.target.value) : undefined })}
-              className="w-16 border border-gray-300 rounded px-2 py-1 text-xs"
-            />
           </div>
         </div>
 

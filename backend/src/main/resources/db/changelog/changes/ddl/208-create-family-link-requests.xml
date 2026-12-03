@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <changeSet id="f3b8d2a1-6c47-4e90-9a12-7d5e8c1b2a02" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="family_link_requests"/></not>
+        </preConditions>
+        <comment>Member requests to have a person added to their family, awaiting admin approval</comment>
+        <createTable tableName="family_link_requests">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="organization_id" type="BIGINT"/>
+            <column name="requester_person_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status" type="VARCHAR(20)" defaultValue="PENDING">
+                <constraints nullable="false"/>
+            </column>
+
+            <!-- Identity of the person to be joined -->
+            <column name="first_name" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_name" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="date_of_birth" type="DATE"/>
+            <column name="id_number" type="VARCHAR(50)"/>
+            <column name="gender" type="VARCHAR(20)"/>
+            <column name="relationship_type" type="VARCHAR(20)" defaultValue="CHILD">
+                <constraints nullable="false"/>
+            </column>
+
+            <!-- Match result at submission time -->
+            <column name="matched_person_id" type="BIGINT"/>
+            <column name="member_note" type="VARCHAR(1000)"/>
+
+            <!-- Review -->
+            <column name="reviewed_at" type="TIMESTAMP"/>
+            <column name="reviewed_by" type="VARCHAR(100)"/>
+            <column name="rejection_reason" type="VARCHAR(1000)"/>
+
+            <!-- Timestamps -->
+            <column name="submitted_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex indexName="idx_flr_org" tableName="family_link_requests">
+            <column name="organization_id"/>
+        </createIndex>
+        <createIndex indexName="idx_flr_requester" tableName="family_link_requests">
+            <column name="requester_person_id"/>
+        </createIndex>
+        <createIndex indexName="idx_flr_status" tableName="family_link_requests">
+            <column name="status"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

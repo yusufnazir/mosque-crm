@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/Card';
@@ -17,7 +17,39 @@ import { useAuth } from '@/lib/auth/AuthContext';
 
 const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
-const SEARCH_DEBOUNCE_MS = 400;
+
+type AgeOperator = 'eq' | 'gt' | 'gte' | 'lt' | 'lte' | 'between';
+
+function ageBounds(operator: AgeOperator, first: string, second: string): Pick<MemberFilterCriteria, 'minAge' | 'maxAge'> {
+  if (first === '') return { minAge: undefined, maxAge: undefined };
+  const age = Number(first);
+  switch (operator) {
+    case 'eq': return { minAge: age, maxAge: age };
+    case 'gt': return { minAge: age + 1, maxAge: undefined };
+    case 'gte': return { minAge: age, maxAge: undefined };
+    case 'lt': return { minAge: undefined, maxAge: age - 1 };
+    case 'lte': return { minAge: undefined, maxAge: age };
+    case 'between': return { minAge: age, maxAge: second === '' ? undefined : Number(second) };
+  }
+}
+
+const calculateAge = (dateOfBirth?: string): number | null => {
+  if (!dateOfBirth) return null;
+  const [year, month, day] = dateOfBirth.slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return null;
+  const today = new Date();
+  let age = today.getFullYear() - year;
+  const monthDiff = today.getMonth() + 1 - month;
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < day)) age -= 1;
+  return age >= 0 ? age : null;
+};
+
+const translateGender = (gender: string | undefined, t: (key: string) => string): string => {
+  if (!gender) return '—';
+  const key = `gender.${gender}`;
+  const translated = t(key);
+  return translated === key ? gender : translated;
+};
 
 // Helper function to capitalize names properly
 const capitalizeName = (name: string | undefined): string => {
@@ -64,31 +96,52 @@ export default function MembersPage() {
   // Filter panel
   const [showFilters, setShowFilters] = useState(false);
   const [filterCriteria, setFilterCriteria] = useState<MemberFilterCriteria>({});
+  const [appliedFilters, setAppliedFilters] = useState<MemberFilterCriteria>({});
+  const [ageOperator, setAgeOperator] = useState<AgeOperator>('eq');
+  const [ageValue, setAgeValue] = useState('');
+  const [ageUpperValue, setAgeUpperValue] = useState('');
+
+  const updateAge = (operator: AgeOperator, first: string, second: string) => {
+    setAgeOperator(operator);
+    setAgeValue(first);
+    setAgeUpperValue(second);
+    setFilterCriteria(current => ({ ...current, ...ageBounds(operator, first, second) }));
+  };
+
+  const updateFilters = (criteria: MemberFilterCriteria) => {
+    if (criteria.minAge !== filterCriteria.minAge || criteria.maxAge !== filterCriteria.maxAge) {
+      const { minAge, maxAge } = criteria;
+      if (minAge !== undefined && maxAge !== undefined) {
+        setAgeOperator(minAge === maxAge ? 'eq' : 'between');
+        setAgeValue(String(minAge));
+        setAgeUpperValue(minAge === maxAge ? '' : String(maxAge));
+      } else if (minAge !== undefined) {
+        setAgeOperator('gte');
+        setAgeValue(String(minAge));
+        setAgeUpperValue('');
+      } else if (maxAge !== undefined) {
+        setAgeOperator('lte');
+        setAgeValue(String(maxAge));
+        setAgeUpperValue('');
+      } else {
+        setAgeOperator('eq');
+        setAgeValue('');
+        setAgeUpperValue('');
+      }
+    }
+    setFilterCriteria(criteria);
+  };
 
   // Search & sort
   const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'firstName', direction: 'asc' });
-
-  // Search debounce
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Invite modal
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteSending, setInviteSending] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
-  useEffect(() => {
-    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = setTimeout(() => {
-      setDebouncedSearch(searchTerm);
-      setPage(0);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    };
-  }, [searchTerm]);
-
   // Fetch data when pagination/search/sort changes
   const fetchMembers = useCallback(async () => {
     setLoading(true);
@@ -96,10 +149,10 @@ export default function MembersPage() {
       const data = await memberApi.getPaged({
         page,
         size: pageSize,
-        search: debouncedSearch || undefined,
+        search: appliedSearch || undefined,
         sortBy: sortConfig.key,
         direction: sortConfig.direction,
-        filters: filterCriteria,
+        filters: appliedFilters,
       }) as PageResponse<PersonSearchResult>;
       setMembers(Array.isArray(data?.content) ? data.content : []);
       setTotalElements(data?.totalElements ?? 0);
@@ -109,7 +162,7 @@ export default function MembersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, debouncedSearch, sortConfig, filterCriteria]);
+  }, [page, pageSize, appliedSearch, sortConfig, appliedFilters]);
 
   useEffect(() => {
     fetchMembers();
@@ -267,17 +320,27 @@ export default function MembersPage() {
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <CardTitle>{t('members.all_members')} ({totalElements})</CardTitle>
-            <div className="flex items-center gap-3">
-              <input
-                type="text"
-                placeholder={t('members.search_members')}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full sm:w-auto px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-              />
+            <div className="flex flex-wrap items-center gap-3">
+              <form id="member-search" className="flex items-center gap-2 min-w-0" onSubmit={event => {
+                event.preventDefault();
+                setAppliedSearch(searchTerm.trim());
+                setAppliedFilters({ ...filterCriteria });
+                setPage(0);
+              }}>
+                <input
+                  type="text"
+                  aria-label={t('members.search_members')}
+                  placeholder={t('members.search_members')}
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full sm:w-auto min-w-0 h-10 px-4 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                />
+                <Button type="submit">{t('common.search')}</Button>
+              </form>
               <button
+                type="button"
                 onClick={() => setShowFilters(p => !p)}
-                className={`flex items-center gap-1 px-3 py-2 border rounded-lg text-sm transition ${
+                className={`flex items-center gap-1 h-10 px-3 border rounded-lg text-sm transition ${
                   showFilters ? 'border-emerald-600 text-emerald-700 bg-emerald-50' : 'border-gray-300 text-gray-600 hover:bg-gray-50'
                 }`}
               >
@@ -289,12 +352,92 @@ export default function MembersPage() {
             </div>
           </div>
         </CardHeader>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 px-4 pb-4">
+          {([
+            ['firstName', 'member_edit.first_name'],
+            ['lastName', 'member_edit.last_name'],
+            ['email', 'member_detail.email'],
+            ['phone', 'member_detail.phone'],
+          ] as const).map(([field, label]) => (
+            <label key={field} className="block text-sm font-medium text-gray-700">
+              {t(label)}
+              <input
+                form="member-search"
+                type="text"
+                value={filterCriteria[field] ?? ''}
+                onChange={event => setFilterCriteria(current => ({ ...current, [field]: event.target.value }))}
+                className="mt-1 w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+              />
+            </label>
+          ))}
+          <label className="block text-sm font-medium text-gray-700">
+            {t('members.filter_gender')}
+            <select
+              form="member-search"
+              value={filterCriteria.gender ?? ''}
+              onChange={event => setFilterCriteria(current => ({ ...current, gender: event.target.value || undefined }))}
+              className="mt-1 w-full h-10 px-3 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+            >
+              <option value="">{t('common.all')}</option>
+              <option value="male">{t('member_edit.male')}</option>
+              <option value="female">{t('member_edit.female')}</option>
+              <option value="other">{t('members.gender_other')}</option>
+            </select>
+          </label>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <span className="block text-sm font-medium text-gray-700">{t('members.age')}</span>
+            <div className="mt-1 flex flex-wrap gap-2">
+              <select
+                form="member-search"
+                aria-label={t('members.age_operator')}
+                value={ageOperator}
+                onChange={event => updateAge(event.target.value as AgeOperator, ageValue, ageUpperValue)}
+                className="min-w-0 h-10 px-3 border border-gray-300 rounded-lg bg-white text-sm"
+              >
+                {(['eq', 'gt', 'gte', 'lt', 'lte', 'between'] as const).map(operator => (
+                  <option key={operator} value={operator}>{t(`members.age_${operator}`)}</option>
+                ))}
+              </select>
+              <input
+                form="member-search"
+                aria-label={t('members.age_value')}
+                type="number"
+                min={ageOperator === 'lt' ? 1 : 0}
+                max={ageOperator === 'gt' ? 149 : 150}
+                step={1}
+                required={ageOperator === 'between' && ageUpperValue !== ''}
+                value={ageValue}
+                onChange={event => updateAge(ageOperator, event.target.value, ageUpperValue)}
+                className="w-24 h-10 px-3 border border-gray-300 rounded-lg text-sm"
+              />
+              {ageOperator === 'between' && (
+                <input
+                  form="member-search"
+                  aria-label={t('members.age_upper_value')}
+                  type="number"
+                  min={ageValue === '' ? 0 : Number(ageValue)}
+                  max={150}
+                  step={1}
+                  required={ageValue !== ''}
+                  value={ageUpperValue}
+                  onChange={event => updateAge(ageOperator, ageValue, event.target.value)}
+                  className="w-24 h-10 px-3 border border-gray-300 rounded-lg text-sm"
+                />
+              )}
+            </div>
+          </div>
+        </div>
         {showFilters && (
           <div className="px-4 pt-3 pb-0">
             <FilterPanel
               criteria={filterCriteria}
-              onChange={c => { setFilterCriteria(c); setPage(0); }}
-              onClear={() => { setFilterCriteria({}); setPage(0); }}
+              onChange={updateFilters}
+              onClear={() => {
+                setFilterCriteria({});
+                setAgeOperator('eq');
+                setAgeValue('');
+                setAgeUpperValue('');
+              }}
             />
           </div>
         )}
@@ -344,6 +487,11 @@ export default function MembersPage() {
                     {member.phone && (
                       <div className="text-sm text-gray-400 mt-0.5">{member.phone}</div>
                     )}
+                    <div className="text-sm text-gray-500 mt-0.5">
+                      {t('members.age')}: {calculateAge(member.dateOfBirth) ?? '—'}
+                      <span className="mx-2 text-gray-300">|</span>
+                      {t('members.filter_gender')}: {translateGender(member.gender, t)}
+                    </div>
                     {/* Action buttons */}
                     <div className="flex items-center gap-4 mt-2 pt-2 border-t border-gray-100">
                       <button
@@ -417,6 +565,12 @@ export default function MembersPage() {
                     </div>
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                    {t('members.age')}
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                    {t('members.filter_gender')}
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                     {t('common.actions')}
                   </th>
                 </tr>
@@ -457,6 +611,12 @@ export default function MembersPage() {
                         {t(getLocalizedStatus(member.status || 'ACTIVE'))}
                       </span>
                     </td>
+                    <td className="px-6 py-4 text-sm text-gray-900">
+                      {calculateAge(member.dateOfBirth) ?? '—'}
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-900">
+                      {translateGender(member.gender, t)}
+                    </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
                         <button
@@ -489,7 +649,9 @@ export default function MembersPage() {
           {/* Empty state */}
           {members.length === 0 && !loading && (
             <div className="p-8 text-center text-gray-500">
-              {debouncedSearch ? t('members.no_results') : t('members.no_members')}
+              {appliedSearch || Object.values(appliedFilters).some(value =>
+                Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : value != null
+              ) ? t('members.no_results') : t('members.no_members')}
             </div>
           )}
         </CardContent>

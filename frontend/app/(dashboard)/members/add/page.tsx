@@ -15,6 +15,7 @@ interface MemberFormData {
   lastName: string;
   email: string;
   phone: string;
+  phoneSecondary: string;
   dateOfBirth: string;
   gender: 'MALE' | 'FEMALE';
   address: string;
@@ -45,6 +46,7 @@ export default function AddMemberPage() {
     lastName: '',
     email: '',
     phone: '',
+    phoneSecondary: '',
     dateOfBirth: '',
     gender: 'MALE',
     address: '',
@@ -232,6 +234,19 @@ export default function AddMemberPage() {
                       type="tel"
                       name="phone"
                       value={formData.phone}
+                      onChange={handleInputChange}
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      {t('member_detail.phone_secondary')}
+                    </label>
+                    <input
+                      type="tel"
+                      name="phoneSecondary"
+                      value={formData.phoneSecondary}
                       onChange={handleInputChange}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                     />

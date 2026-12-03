@@ -75,6 +75,10 @@ public class Person implements OrganizationAware {
     @Column(name = "phone", length = 100)
     private String phone;
 
+    /** Second number for people who have both a mobile and a landline. */
+    @Column(name = "phone_secondary", length = 30)
+    private String phoneSecondary;
+
     @Column(name = "address", length = 500)
     private String address;
 
@@ -204,6 +208,14 @@ public class Person implements OrganizationAware {
 
     public void setPhone(String phone) {
         this.phone = phone;
+    }
+
+    public String getPhoneSecondary() {
+        return phoneSecondary;
+    }
+
+    public void setPhoneSecondary(String phoneSecondary) {
+        this.phoneSecondary = phoneSecondary;
     }
 
     public String getAddress() {

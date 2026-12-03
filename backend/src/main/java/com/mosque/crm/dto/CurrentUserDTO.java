@@ -18,6 +18,8 @@ public class CurrentUserDTO {
     private String organizationName;
     private boolean superAdmin;
     private String personId;
+    /** First + last name of the linked member; null when the account has no member profile. */
+    private String displayName;
     private List<String> permissions;
     private List<String> roles;
     private UserPreferencesDTO preferences;
@@ -83,6 +85,14 @@ public class CurrentUserDTO {
 
     public void setPersonId(String personId) {
         this.personId = personId;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public void setDisplayName(String displayName) {
+        this.displayName = displayName;
     }
 
     public List<String> getPermissions() {

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/Card';
 import { memberApi } from '@/lib/api';
 import { isPlanRestriction } from '@/lib/api';
@@ -13,7 +15,7 @@ import DashboardCharts from '@/components/DashboardCharts';
 
 export default function DashboardPage() {
   const { t } = useTranslation();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { hasFeature } = useSubscription();
   const [stats, setStats] = useState({
     totalFamilies: 0,
@@ -82,6 +84,45 @@ export default function DashboardPage() {
     },
   ];
 
+  // Shortcuts for members: visible only for accounts linked to a member profile.
+  const shortcuts: { href: string; label: string; className: string; icon: ReactNode }[] = [];
+  if (can('profile.view') && hasFeature('member.portal')) {
+    shortcuts.push({
+      href: '/profile',
+      label: t('dashboard.my_profile'),
+      className: 'bg-primary-600 hover:bg-primary-700',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+        </svg>
+      ),
+    });
+  }
+  if (can('business_directory.register_own') && hasFeature('business.directory')) {
+    shortcuts.push({
+      href: '/my-businesses',
+      label: t('dashboard.my_businesses'),
+      className: 'bg-amber-500 hover:bg-amber-600',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+        </svg>
+      ),
+    });
+  }
+  if (can('contribution.view')) {
+    shortcuts.push({
+      href: '/contributions/types',
+      label: t('dashboard.my_contributions'),
+      className: 'bg-sky-600 hover:bg-sky-700',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      ),
+    });
+  }
+
   return (
     <div className="p-4 md:p-8">
       <div className="mb-8">
@@ -104,6 +145,27 @@ export default function DashboardPage() {
           </Card>
         ))}
       </div>
+
+      {/* Member shortcuts */}
+      {user?.personId && shortcuts.length > 0 && (
+        <div className="mt-6">
+          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">{t('dashboard.my_shortcuts')}</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+            {shortcuts.map((shortcut) => (
+              <Link
+                key={shortcut.href}
+                href={shortcut.href}
+                className={`flex items-center gap-3 rounded-xl px-5 py-4 text-white shadow-sm transition-colors ${shortcut.className}`}
+              >
+                <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-white/20">
+                  {shortcut.icon}
+                </span>
+                <span className="text-sm font-semibold">{shortcut.label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Quick Actions - surfaced above charts for daily use */}
       {(can('member.create') || can('member.view')) && (

@@ -3,10 +3,14 @@ import type { CurrentUser } from '../../lib/auth/AuthContext';
 import type { MemberAccountResult } from '../../lib/api';
 
 const preview: MemberAccountResult[] = [
-  { personId: 1, name: 'Email Member', username: 'email@example.test', status: 'ELIGIBLE_EMAIL' },
-  { personId: 2, name: 'Phone Member', username: '+5978123456', status: 'ELIGIBLE_WHATSAPP' },
-  { personId: 3, name: 'Existing Member', username: 'existing@example.test', status: 'ALREADY_HAS_ACCOUNT' },
-  { personId: 4, name: 'Inactive Member', username: 'inactive@example.test', status: 'INACTIVE' },
+  { personId: 1, name: 'Email Member', username: 'email@example.test',
+    email: 'email@example.test', phone: null, phoneSecondary: null, status: 'ELIGIBLE_EMAIL' },
+  { personId: 2, name: 'Phone Member', username: '+5978123456',
+    email: null, phone: '+5978123456', phoneSecondary: '+597442091', status: 'ELIGIBLE_WHATSAPP' },
+  { personId: 3, name: 'Existing Member', username: 'existing@example.test',
+    email: 'existing@example.test', phone: null, phoneSecondary: null, status: 'ALREADY_HAS_ACCOUNT' },
+  { personId: 4, name: 'Inactive Member', username: 'inactive@example.test',
+    email: 'inactive@example.test', phone: null, phoneSecondary: null, status: 'INACTIVE' },
 ];
 
 async function mockMembers(page: Page, options: { platform?: boolean; noOrganization?: boolean; ordinary?: boolean } = {}) {
@@ -49,7 +53,18 @@ test('tenant admin can confirm selected members without creating unselected acco
   await expect(page.locator('[data-testid="sidebar-nav"] a[href="/member-accounts"]')).toBeVisible();
   await page.getByRole('link', { name: 'Create member accounts', exact: true }).click();
   await expect(page).toHaveURL(/\/member-accounts$/);
-  await expect(page.getByRole('checkbox', { name: 'Select Existing Member', exact: true })).toBeDisabled();
+  await expect(page.getByRole('columnheader', { name: 'Email', exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Phone number', exact: true })).toBeVisible();
+  const emailRow = page.locator('tbody tr').filter({ hasText: 'Email Member' });
+  await expect(emailRow.getByRole('cell', { name: 'email@example.test', exact: true })).toHaveCount(2);
+  const phoneRow = page.locator('tbody tr').filter({ hasText: 'Phone Member' });
+  await expect(phoneRow.getByRole('cell', { name: '+5978123456', exact: true })).toHaveCount(1);
+  await expect(phoneRow.getByRole('cell', { name: '+597 812-3456', exact: true })).toHaveCount(1);
+  await expect(phoneRow.getByRole('cell', { name: '-', exact: true })).toHaveCount(1);
+  // The second number gets its own table row instead of sharing the phone cell.
+  await expect(page.locator('tbody tr').filter({ hasText: '+597 442 091' })
+    .getByRole('cell', { name: '+597 442 091', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('checkbox', { name: 'Select Existing Member', exact: true })).toBeEnabled();
   await expect(page.getByRole('checkbox', { name: 'Select Inactive Member', exact: true })).toBeDisabled();
   await page.getByRole('checkbox', { name: 'Select Email Member', exact: true }).check();
   await page.getByRole('button', { name: 'Create selected (1)', exact: true }).click();
@@ -132,7 +147,7 @@ test('interrupted processing preserves completed accounts and refreshes eligibil
     .getByRole('button', { name: 'Create accounts', exact: true }).click();
   await expect(page.getByText(/Processing stopped\. Completed accounts are kept/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create all eligible (1)', exact: true })).toBeEnabled();
-  await expect(page.getByRole('checkbox', { name: 'Select Email Member', exact: true })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'Select Email Member', exact: true })).toBeEnabled();
   expect(requests).toEqual([[1], [2]]);
 });
 
@@ -140,7 +155,8 @@ test('member account selection survives pagination and all eligible includes hid
   await mockMembers(page);
   const members: MemberAccountResult[] = Array.from({ length: 75 }, (_, index) => ({
     personId: index + 1, name: `Member ${index + 1}`,
-    username: `member${index + 1}@example.test`, status: 'ELIGIBLE_EMAIL',
+    username: `member${index + 1}@example.test`, email: `member${index + 1}@example.test`,
+    phone: null, phoneSecondary: null, status: 'ELIGIBLE_EMAIL',
   }));
   const requests: number[][] = [];
   await page.route('**/api/admin/members/accounts/candidates', route => route.fulfill({ json: members }));
@@ -179,7 +195,8 @@ async function filterStatuses(page: Page, labels: string[]) {
 test('status and search filters restrict bulk creation and show updated results', async ({ page }) => {
   await mockMembers(page);
   const members: MemberAccountResult[] = [...preview,
-    { personId: 5, name: 'Other Email', username: 'other@example.test', status: 'ELIGIBLE_EMAIL' },
+    { personId: 5, name: 'Other Email', username: 'other@example.test',
+      email: 'other@example.test', phone: null, phoneSecondary: null, status: 'ELIGIBLE_EMAIL' },
   ];
   const requests: number[][] = [];
   await page.route('**/api/admin/members/accounts/candidates', route => route.fulfill({ json: members }));
@@ -222,9 +239,11 @@ test('changing status resets pagination without losing selections or excluding h
   const members: MemberAccountResult[] = [
     ...Array.from({ length: 75 }, (_, index): MemberAccountResult => ({
       personId: index + 1, name: `Member ${index + 1}`,
-      username: `member${index + 1}@example.test`, status: 'ELIGIBLE_EMAIL',
+      username: `member${index + 1}@example.test`, email: `member${index + 1}@example.test`,
+      phone: null, phoneSecondary: null, status: 'ELIGIBLE_EMAIL',
     })),
-    { personId: 76, name: 'Phone Member', username: '+5978123456', status: 'ELIGIBLE_WHATSAPP' },
+    { personId: 76, name: 'Phone Member', username: '+5978123456',
+      email: null, phone: '+5978123456', phoneSecondary: null, status: 'ELIGIBLE_WHATSAPP' },
   ];
   await page.route('**/api/admin/members/accounts/candidates', route => route.fulfill({ json: members }));
   await page.goto('/member-accounts');
@@ -261,7 +280,7 @@ test('multiple statuses match any selection and bulk creation excludes ineligibl
   await page.goto('/member-accounts');
   await filterStatuses(page, ['Eligible - email', 'Eligible - WhatsApp', 'Already has an account']);
   await expect(page.locator('tbody tr')).toHaveCount(3);
-  await expect(page.getByRole('checkbox', { name: 'Select Existing Member', exact: true })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'Select Existing Member', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Create all eligible (2)', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Filter by status', exact: true }).click();
   const filters = page.getByRole('group', { name: 'Filter by status', exact: true });
@@ -278,3 +297,4 @@ test('multiple statuses match any selection and bulk creation excludes ineligibl
   await filterStatuses(page, []);
   await expect(page.locator('tbody tr')).toHaveCount(4);
 });
+
