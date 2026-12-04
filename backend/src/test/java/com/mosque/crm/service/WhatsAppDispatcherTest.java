@@ -9,10 +9,19 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.mosque.crm.config.WahaProperties;
+import com.mosque.crm.entity.WhatsAppChannel;
+import com.mosque.crm.entity.WhatsAppOutboundMessage;
 import com.mosque.crm.repository.WhatsAppOptOutRepository;
 import com.mosque.crm.waha.WahaClient;
+import com.mosque.crm.waha.WahaException;
+import com.mosque.crm.waha.WahaSessionStatus;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -59,5 +68,45 @@ class WhatsAppDispatcherTest {
         verify(outboundService).deferDue(retryAt);
         verify(outboundService, never()).claimNextIgnoringQuietHours();
         verify(outboundService, never()).claimNext();
+    }
+
+    @Test
+    void aSocketDropHoldsTheMessageWithoutUsingADeliveryAttempt() {
+        WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
+        message.setId(42L);
+        message.setChannelId(1L);
+        message.setWahaSession("members");
+        message.setRecipientPhone("+5971234567");
+        message.setRenderedBody("Hello");
+
+        WhatsAppChannel channel = new WhatsAppChannel();
+        channel.setId(1L);
+        channel.setLabel("Members");
+        channel.setWahaSession("members");
+        channel.setEnabled(true);
+
+        WahaProperties settings = new WahaProperties();
+        settings.setTypingMinSeconds(0);
+        settings.setTypingMaxSeconds(0);
+        settings.setOfflineRetryMinutes(5);
+
+        when(wahaClient.isConfigured()).thenReturn(true);
+        when(rateLimiter.check(any())).thenReturn(WhatsAppRateLimiter.Decision.allow());
+        when(outboundService.claimNext()).thenReturn(Optional.of(message));
+        when(channelService.findById(1L)).thenReturn(Optional.of(channel));
+        when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
+        when(optOutRepository.existsByChannelIdAndPhoneE164(1L, "+5971234567")).thenReturn(false);
+        when(optOutRepository.existsByPhoneE164AndChannelIdIsNull("+5971234567")).thenReturn(false);
+        when(wahaSettings.effective()).thenReturn(settings);
+        when(wahaClient.sendText(eq("members"), anyString(), eq("Hello")))
+                .thenThrow(new WahaException(
+                        "WAHA sendText failed with HTTP 500: {\"message\":\"Connection Closed\"}",
+                        true, true, null));
+
+        dispatcher.tick();
+
+        verify(outboundService).release(eq(42L), any(LocalDateTime.class),
+                anyString());
+        verify(outboundService, never()).markAttemptFailed(anyLong(), anyString(), anyBoolean());
     }
 }

@@ -224,6 +224,17 @@ public class WhatsAppDispatcher implements ScheduledJob {
                     message.getId(), PhoneUtils.mask(phone), session, message.getCampaignId());
         } catch (WahaException e) {
             invalidate(session);
+            if (e.isSessionUnavailable()) {
+                // WAHA's WhatsApp socket dropped before anything left the phone. Hold the
+                // message like an offline session: no delivery attempt is used up, watchdog will
+                // retry once the number is back.
+                int holdMinutes = Math.max(1, wahaSettings.effective().getOfflineRetryMinutes());
+                LocalDateTime retryAt = LocalDateTime.now().plusMinutes(holdMinutes);
+                outboundService.release(message.getId(), retryAt, e.getMessage());
+                log.warn("WhatsApp message {} held: session '{}' dropped the connection (retry at {}): {}",
+                        message.getId(), session, retryAt, e.getMessage());
+                return;
+            }
             outboundService.markAttemptFailed(message.getId(), e.getMessage(), e.isRetryable());
             log.warn("WhatsApp message {} to {} via session '{}' failed (retryable={}): {}",
                     message.getId(), PhoneUtils.mask(phone), session, e.isRetryable(), e.getMessage());

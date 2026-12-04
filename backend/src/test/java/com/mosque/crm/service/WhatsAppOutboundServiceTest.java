@@ -23,6 +23,7 @@ import com.mosque.crm.repository.WhatsAppOutboundRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,6 +46,63 @@ class WhatsAppOutboundServiceTest {
     @AfterEach
     void clearTenant() {
         TenantContext.clear();
+    }
+
+    @Test
+    void retryFailedMessageGetsAFreshAttemptBudgetAndSkipsQuietHours() {
+        WhatsAppOutboundMessage message = message(WhatsAppOutboundMessage.Status.FAILED);
+        message.setAttemptCount(3);
+        message.setIgnoreQuietHours(false);
+        allowAccess(message);
+        when(outboundRepository.save(any(WhatsAppOutboundMessage.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        LocalDateTime before = LocalDateTime.now();
+        service.retry(42L);
+
+        assertThat(message.getStatus()).isEqualTo(WhatsAppOutboundMessage.Status.QUEUED);
+        assertThat(message.getAttemptCount()).isZero();
+        assertThat(message.isIgnoreQuietHours()).isTrue();
+        assertThat(message.getNextAttemptAt()).isAfterOrEqualTo(before);
+        assertThat(message.getLastError()).isNull();
+        verify(outboundRepository).save(message);
+    }
+
+    @Test
+    void retryQueuedMessageMovesItForwardWithoutResettingAttempts() {
+        WhatsAppOutboundMessage message = message(WhatsAppOutboundMessage.Status.QUEUED);
+        message.setAttemptCount(1);
+        message.setNextAttemptAt(LocalDateTime.now().plusHours(3));
+        allowAccess(message);
+        when(outboundRepository.save(any(WhatsAppOutboundMessage.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        LocalDateTime before = LocalDateTime.now();
+        service.retry(42L);
+
+        assertThat(message.getStatus()).isEqualTo(WhatsAppOutboundMessage.Status.QUEUED);
+        assertThat(message.getAttemptCount()).isEqualTo(1);
+        assertThat(message.isIgnoreQuietHours()).isTrue();
+        assertThat(message.getNextAttemptAt()).isAfterOrEqualTo(before);
+    }
+
+    @Test
+    void retryRejectsMessagesThatWereAlreadySent() {
+        WhatsAppOutboundMessage message = message(WhatsAppOutboundMessage.Status.SENT);
+        allowAccess(message);
+
+        assertThatThrownBy(() -> service.retry(42L))
+                .isInstanceOf(IllegalStateException.class);
+        verify(outboundRepository, never()).save(message);
+    }
+
+    @Test
+    void retryRequiresManagePermission() {
+        when(authorizationService.hasPermission("whatsapp.manage")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.retry(42L))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(outboundRepository, never()).findVisibleForUpdate(42L, null);
     }
 
     @Test

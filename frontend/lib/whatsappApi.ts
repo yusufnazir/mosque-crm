@@ -204,6 +204,10 @@ export const whatsappApi = {
   cancel: (id: number) =>
     ApiClient.post<WhatsAppMessageDTO>(`/whatsapp/messages/${id}/cancel`),
 
+  /** Retries a failed or queued message now; quiet hours are skipped, caps still apply. */
+  retry: (id: number) =>
+    ApiClient.post<WhatsAppMessageDTO>(`/whatsapp/messages/${id}/retry`),
+
   /**
    * Releases every queued message of this organisation so it starts sending now (one by one).
    * Quiet hours are skipped for these messages; caps and pacing still apply.

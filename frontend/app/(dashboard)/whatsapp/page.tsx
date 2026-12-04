@@ -364,6 +364,17 @@ export default function WhatsAppPage() {
     }
   };
 
+  const handleRetry = async (message: WhatsAppMessageDTO) => {
+    try {
+      await whatsappApi.retry(message.id);
+      setToast({ message: t('whatsapp.retry_toast'), type: 'success' });
+      loadQueue();
+      loadStats();
+    } catch (error) {
+      setToast({ message: extractApiErrorMessage(error, t('whatsapp.retry_error')), type: 'error' });
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
@@ -489,15 +500,23 @@ export default function WhatsAppPage() {
             label={t('whatsapp.stat_sent_today')}
             value={`${stats.sentToday} / ${stats.effectiveDailyCap}`}
             hint={
-              stats.effectiveDailyCap < stats.dailyCap
-                ? t('whatsapp.stat_warmup_hint', { day: String(stats.warmupDay), cap: String(stats.dailyCap) })
-                : t('whatsapp.stat_daily_hint')
+              stats.sentToday >= stats.effectiveDailyCap
+                ? t('whatsapp.stat_daily_hint')
+                : stats.effectiveDailyCap < stats.dailyCap
+                  ? t('whatsapp.stat_warmup_hint', { day: String(stats.warmupDay), cap: String(stats.dailyCap) })
+                  : t('whatsapp.stat_daily_remaining', {
+                      remaining: String(stats.effectiveDailyCap - stats.sentToday),
+                    })
             }
           />
           <StatCard
             label={t('whatsapp.stat_last_hour')}
             value={`${stats.sentLastHour} / ${stats.hourlyCap}`}
-            hint={t('whatsapp.stat_last_hour_hint')}
+            hint={
+              stats.sentLastHour >= stats.hourlyCap
+                ? t('whatsapp.stat_hourly_limit_hint')
+                : t('whatsapp.stat_last_hour_hint')
+            }
           />
           <StatCard
             label={t('whatsapp.stat_safety')}
@@ -851,10 +870,20 @@ export default function WhatsAppPage() {
                             : '—'}
                       </td>
                       <td className="px-4 py-3 text-right">
+                        {can('whatsapp.manage')
+                          && (message.status === 'QUEUED' || message.status === 'FAILED') && (
+                          <button
+                            onClick={() => handleRetry(message)}
+                            title={t('whatsapp.retry_hint')}
+                            className="rounded-md border border-emerald-300 px-3 py-1 text-xs text-emerald-800 hover:bg-emerald-50"
+                          >
+                            {t('whatsapp.retry')}
+                          </button>
+                        )}
                         {can('whatsapp.manage') && message.status === 'QUEUED' && (
                           <button
                             onClick={() => setCancelTarget(message)}
-                            className="rounded-md border border-red-300 px-3 py-1 text-xs text-red-700 hover:bg-red-50"
+                            className="ml-2 rounded-md border border-red-300 px-3 py-1 text-xs text-red-700 hover:bg-red-50"
                           >
                             {t('whatsapp.cancel')}
                           </button>

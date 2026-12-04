@@ -384,6 +384,20 @@ public class WhatsAppController {
         }
     }
 
+    /** Retries a failed or queued message now (quiet hours skipped, caps still apply). */
+    @PostMapping("/messages/{id}/retry")
+    public ResponseEntity<?> retry(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok(outboundService.retry(id));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(409).body(Map.of("error", e.getMessage()));
+        }
+    }
+
     @PostMapping("/messages/{id}/cancel")
     public ResponseEntity<?> cancel(@PathVariable Long id) {
         try {

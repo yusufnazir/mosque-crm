@@ -578,6 +578,31 @@ public class WhatsAppOutboundService {
         return toDTO(outboundRepository.save(message), channelService.labelMap());
     }
 
+    /**
+     * Puts a failed or queued message back at the front of the queue. A failed message gets a
+     * fresh attempt budget; either way quiet hours are skipped for this manual retry, while the
+     * hourly/daily caps still apply.
+     */
+    @Transactional
+    public WhatsAppMessageDTO retry(Long id) {
+        WhatsAppOutboundMessage message = findManageableForUpdate(id);
+        if (WhatsAppOutboundMessage.Status.SENDING.equals(message.getStatus())) {
+            throw new IllegalStateException("The message is currently being sent. Try again when it finishes.");
+        }
+        if (!WhatsAppOutboundMessage.Status.FAILED.equals(message.getStatus())
+                && !WhatsAppOutboundMessage.Status.QUEUED.equals(message.getStatus())) {
+            throw new IllegalStateException("Only queued or failed messages can be retried.");
+        }
+        if (WhatsAppOutboundMessage.Status.FAILED.equals(message.getStatus())) {
+            message.setAttemptCount(0);
+        }
+        message.setStatus(WhatsAppOutboundMessage.Status.QUEUED);
+        message.setNextAttemptAt(LocalDateTime.now());
+        message.setIgnoreQuietHours(true);
+        message.setLastError(null);
+        return toDTO(outboundRepository.save(message), channelService.labelMap());
+    }
+
     /** Queue counters per number. Not transactional: it also asks WAHA for the live states. */
     public WhatsAppStatsDTO stats() {
         LocalDateTime now = LocalDateTime.now();

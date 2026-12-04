@@ -257,10 +257,12 @@ public class WahaClient {
             return messageIdOf(response.getBody());
         } catch (HttpStatusCodeException e) {
             int status = e.getStatusCode().value();
+            String responseBody = e.getResponseBodyAsString();
             throw new WahaException("WAHA sendText failed with HTTP " + status + ": "
-                    + shorten(e.getResponseBodyAsString()), status == 429 || status >= 500, e);
+                    + shorten(responseBody), status == 429 || status >= 500,
+                    status >= 500 && isConnectionFailure(responseBody), e);
         } catch (RestClientException e) {
-            throw new WahaException("WAHA sendText failed: " + e.getMessage(), true, e);
+            throw new WahaException("WAHA sendText failed: " + e.getMessage(), true, true, e);
         }
     }
 
@@ -292,11 +294,34 @@ public class WahaClient {
             return messageIdOf(response.getBody());
         } catch (HttpStatusCodeException e) {
             int status = e.getStatusCode().value();
+            String responseBody = e.getResponseBodyAsString();
             throw new WahaException("WAHA sendFile failed with HTTP " + status + ": "
-                    + shorten(e.getResponseBodyAsString()), status == 429 || status >= 500, e);
+                    + shorten(responseBody), status == 429 || status >= 500,
+                    status >= 500 && isConnectionFailure(responseBody), e);
         } catch (RestClientException e) {
-            throw new WahaException("WAHA sendFile failed: " + e.getMessage(), true, e);
+            throw new WahaException("WAHA sendFile failed: " + e.getMessage(), true, true, e);
         }
+    }
+
+    /**
+     * True when WAHA's error body describes a broken WhatsApp connection rather than a rejected
+     * message — the Baileys socket closing mid-send is the common case.
+     */
+    static boolean isConnectionFailure(String body) {
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        String lower = body.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("connection closed")
+                || lower.contains("connection failure")
+                || lower.contains("connection lost")
+                || lower.contains("econnreset")
+                || lower.contains("econnrefused")
+                || lower.contains("not connected")
+                || lower.contains("socket")
+                || lower.contains("stream errored")
+                || lower.contains("timed out")
+                || lower.contains("timeout");
     }
 
     public void startTyping(String session, String chatId) {
