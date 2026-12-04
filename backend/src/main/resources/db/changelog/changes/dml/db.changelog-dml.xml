@@ -95,4 +95,7 @@
 
     <!-- Member change requests: member_request.view (96), member_request.manage (97) -->
     <include file="db/changelog/changes/dml/243-data-member-request-permissions.xml"/>
+
+    <!-- Quieter WhatsApp pacing: 8/hour, 40/day, 180-360 s cold delay for existing installations -->
+    <include file="db/changelog/changes/dml/244-tighten-whatsapp-pacing.xml"/>
 </databaseChangeLog>
