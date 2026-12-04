@@ -260,7 +260,8 @@ public class WahaClient {
             String responseBody = e.getResponseBodyAsString();
             throw new WahaException("WAHA sendText failed with HTTP " + status + ": "
                     + shorten(responseBody), status == 429 || status >= 500,
-                    status >= 500 && isConnectionFailure(responseBody), e);
+                    status >= 500 && isConnectionFailure(responseBody),
+                    isAccountRestriction(responseBody), e);
         } catch (RestClientException e) {
             throw new WahaException("WAHA sendText failed: " + e.getMessage(), true, true, e);
         }
@@ -297,7 +298,8 @@ public class WahaClient {
             String responseBody = e.getResponseBodyAsString();
             throw new WahaException("WAHA sendFile failed with HTTP " + status + ": "
                     + shorten(responseBody), status == 429 || status >= 500,
-                    status >= 500 && isConnectionFailure(responseBody), e);
+                    status >= 500 && isConnectionFailure(responseBody),
+                    isAccountRestriction(responseBody), e);
         } catch (RestClientException e) {
             throw new WahaException("WAHA sendFile failed: " + e.getMessage(), true, true, e);
         }
@@ -395,6 +397,29 @@ public class WahaClient {
             return " — check the API key";
         }
         return "";
+    }
+
+    /**
+     * WhatsApp's restriction notice reaches us only as WAHA's response body, and the HTTP status
+     * is not distinctive (it can be a 4xx or a 5xx). The fragments live in configuration so a
+     * deployment can match its own language or WAHA version.
+     */
+    private boolean isAccountRestriction(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return false;
+        }
+        String body = responseBody.toLowerCase(java.util.Locale.ROOT);
+        String keywords = settings.effective().getRestrictedKeywords();
+        if (keywords == null || keywords.isBlank()) {
+            return false;
+        }
+        for (String part : keywords.split(",")) {
+            String keyword = part.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!keyword.isEmpty() && body.contains(keyword)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String shorten(String text) {

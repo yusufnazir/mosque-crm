@@ -416,6 +416,17 @@ public class WhatsAppOutboundService {
     }
 
     /**
+     * Holds a whole number's queue until {@code retryAt} — every queued message of that channel,
+     * not just the one that failed. No delivery attempt is spent, so a restriction costs time
+     * instead of messages.
+     */
+    @Transactional
+    public int holdChannel(Long channelId, LocalDateTime retryAt, String reason) {
+        String trimmed = reason == null ? null : reason.substring(0, Math.min(reason.length(), 1900));
+        return outboundRepository.holdChannel(channelId, retryAt, trimmed);
+    }
+
+    /**
      * Records one WhatsApp delivery receipt ({@code message.ack}).
      *
      * {@link WhatsAppOutboundMessage.Status#SENT} only proves WAHA accepted the message; the

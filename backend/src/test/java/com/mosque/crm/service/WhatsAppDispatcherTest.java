@@ -109,4 +109,44 @@ class WhatsAppDispatcherTest {
                 anyString());
         verify(outboundService, never()).markAttemptFailed(anyLong(), anyString(), anyBoolean());
     }
+
+    @Test
+    void aRestrictedNumberHoldsItsWholeQueueInsteadOfFailingTheMessages() {
+        WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
+        message.setId(42L);
+        message.setChannelId(1L);
+        message.setWahaSession("members");
+        message.setRecipientPhone("+5971234567");
+        message.setRenderedBody("Hello");
+
+        WhatsAppChannel channel = new WhatsAppChannel();
+        channel.setId(1L);
+        channel.setLabel("Members");
+        channel.setWahaSession("members");
+        channel.setEnabled(true);
+
+        WahaProperties settings = new WahaProperties();
+        settings.setTypingMinSeconds(0);
+        settings.setTypingMaxSeconds(0);
+        settings.setRestrictedHoldMinutes(120);
+
+        when(wahaClient.isConfigured()).thenReturn(true);
+        when(rateLimiter.check(any())).thenReturn(WhatsAppRateLimiter.Decision.allow());
+        when(outboundService.claimNext()).thenReturn(Optional.of(message));
+        when(channelService.findById(1L)).thenReturn(Optional.of(channel));
+        when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
+        when(optOutRepository.existsByChannelIdAndPhoneE164(1L, "+5971234567")).thenReturn(false);
+        when(optOutRepository.existsByPhoneE164AndChannelIdIsNull("+5971234567")).thenReturn(false);
+        when(wahaSettings.effective()).thenReturn(settings);
+        when(wahaClient.sendText(eq("members"), anyString(), eq("Hello")))
+                .thenThrow(new WahaException(
+                        "WAHA sendText failed with HTTP 500: {\"message\":\"Your account is restricted right now\"}",
+                        true, false, true, null));
+
+        dispatcher.tick();
+
+        verify(outboundService).holdChannel(eq(1L), any(LocalDateTime.class), anyString());
+        verify(wahaSettings).armWarmupReset(any(LocalDateTime.class));
+        verify(outboundService, never()).markAttemptFailed(anyLong(), anyString(), anyBoolean());
+    }
 }

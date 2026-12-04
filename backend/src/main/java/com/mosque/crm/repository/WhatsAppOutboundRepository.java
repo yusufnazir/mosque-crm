@@ -101,6 +101,17 @@ public interface WhatsAppOutboundRepository extends JpaRepository<WhatsAppOutbou
             + "WHERE m.status = 'QUEUED' AND m.nextAttemptAt <= :now")
     int deferDue(@Param("now") LocalDateTime now, @Param("retryAt") LocalDateTime retryAt);
 
+    /**
+     * Holds every queued message of one number until {@code retryAt} without touching the attempt
+     * count: nothing left the phone, so nothing should count against the message. Used when
+     * WhatsApp reports the number itself as restricted.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE WhatsAppOutboundMessage m SET m.nextAttemptAt = :retryAt, m.lastError = :reason "
+            + "WHERE m.status = 'QUEUED' AND m.channelId = :channelId")
+    int holdChannel(@Param("channelId") Long channelId, @Param("retryAt") LocalDateTime retryAt,
+                    @Param("reason") String reason);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<WhatsAppOutboundMessage> findByRecipientPhoneAndStatus(String recipientPhone, String status);
 

@@ -45,25 +45,40 @@ public class WahaProperties {
     /** How often the dispatcher looks for work. */
     private long workerPollMillis = 5000;
 
-    /** Delay between messages for cold outreach (seconds). */
-    private int coldDelayMinSeconds = 15;
-    private int coldDelayMaxSeconds = 45;
+    /**
+     * Delay between messages for cold outreach (seconds). A quiet number: 3–6 minutes between
+     * messages, so the hourly cap is reached by pacing rather than by a burst.
+     */
+    private int coldDelayMinSeconds = 180;
+    private int coldDelayMaxSeconds = 360;
 
     /** Delay between messages when the contact replied recently (seconds). */
-    private int conversationDelayMinSeconds = 5;
-    private int conversationDelayMaxSeconds = 15;
+    private int conversationDelayMinSeconds = 45;
+    private int conversationDelayMaxSeconds = 90;
 
     /** Typing simulation window (seconds), scaled by message length. */
     private int typingMinSeconds = 2;
     private int typingMaxSeconds = 4;
 
-    /** Hard caps for the number (single shared session). */
-    private int maxPerHour = 20;
-    private int maxPerDay = 100;
+    /**
+     * Hard caps for the number (single shared session). Deliberately low: the defaults describe a
+     * quiet number — 8 messages an hour, 40 a day — rather than the largest volume that might
+     * still pass. Raise them in Settings → WhatsApp once the number has been healthy for a while.
+     */
+    private int maxPerHour = 8;
+    private int maxPerDay = 40;
 
     /** Warm-up: day 1 is limited to this many messages, +warmupStepPerDay each day. */
     private int warmupStartPerDay = 20;
-    private int warmupStepPerDay = 20;
+    private int warmupStepPerDay = 10;
+
+    /**
+     * Moment the warm-up ramp is measured from instead of the number's first ever send
+     * (ISO date-time, blank = never reset). Armed automatically when WhatsApp reports the
+     * number as restricted, so sending starts at {@code warmupStartPerDay} again rather than
+     * jumping back to {@code maxPerDay}; cleared from Settings → WhatsApp.
+     */
+    private String warmupResetAt = "";
 
     /** Quiet hours (local time of {@link #timezone}); start is inclusive, end exclusive. */
     private int quietHoursStart = 20;
@@ -86,6 +101,15 @@ public class WahaProperties {
 
     /** How long the queue waits when the hourly cap is reached. */
     private int capRetryMinutes = 15;
+
+    /** How long a number's queue is held when WhatsApp reports the account as restricted. */
+    private int restrictedHoldMinutes = 120;
+
+    /**
+     * Error-text fragments that mean "this number is restricted", not "this message is bad"
+     * (comma separated, matched case-insensitively against WAHA's response body).
+     */
+    private String restrictedKeywords = "restricted,restriction,temporarily blocked,blocked by whatsapp";
 
     /** HTTP timeouts (milliseconds). */
     private int connectTimeoutMillis = 5000;
@@ -146,6 +170,9 @@ public class WahaProperties {
     public int getWarmupStepPerDay() { return warmupStepPerDay; }
     public void setWarmupStepPerDay(int warmupStepPerDay) { this.warmupStepPerDay = warmupStepPerDay; }
 
+    public String getWarmupResetAt() { return warmupResetAt; }
+    public void setWarmupResetAt(String warmupResetAt) { this.warmupResetAt = warmupResetAt; }
+
     public int getQuietHoursStart() { return quietHoursStart; }
     public void setQuietHoursStart(int quietHoursStart) { this.quietHoursStart = quietHoursStart; }
 
@@ -172,6 +199,12 @@ public class WahaProperties {
 
     public int getCapRetryMinutes() { return capRetryMinutes; }
     public void setCapRetryMinutes(int capRetryMinutes) { this.capRetryMinutes = capRetryMinutes; }
+
+    public int getRestrictedHoldMinutes() { return restrictedHoldMinutes; }
+    public void setRestrictedHoldMinutes(int restrictedHoldMinutes) { this.restrictedHoldMinutes = restrictedHoldMinutes; }
+
+    public String getRestrictedKeywords() { return restrictedKeywords; }
+    public void setRestrictedKeywords(String restrictedKeywords) { this.restrictedKeywords = restrictedKeywords; }
 
     public int getConnectTimeoutMillis() { return connectTimeoutMillis; }
     public void setConnectTimeoutMillis(int connectTimeoutMillis) { this.connectTimeoutMillis = connectTimeoutMillis; }

@@ -42,6 +42,9 @@ public class WahaSettingsService {
     public static final String KEY_MAX_PER_DAY = "WAHA_MAX_PER_DAY";
     public static final String KEY_WARMUP_START = "WAHA_WARMUP_START_PER_DAY";
     public static final String KEY_WARMUP_STEP = "WAHA_WARMUP_STEP_PER_DAY";
+    public static final String KEY_WARMUP_RESET = "WAHA_WARMUP_RESET_AT";
+    public static final String KEY_RESTRICTED_HOLD_MINUTES = "WAHA_RESTRICTED_HOLD_MINUTES";
+    public static final String KEY_RESTRICTED_KEYWORDS = "WAHA_RESTRICTED_KEYWORDS";
     public static final String KEY_MAX_ATTEMPTS = "WAHA_MAX_ATTEMPTS";
     public static final String KEY_QUIET_START = "WAHA_QUIET_HOURS_START";
     public static final String KEY_QUIET_END = "WAHA_QUIET_HOURS_END";
@@ -132,6 +135,7 @@ public class WahaSettingsService {
         dto.setMaxPerDay(settings.getMaxPerDay());
         dto.setWarmupStartPerDay(settings.getWarmupStartPerDay());
         dto.setWarmupStepPerDay(settings.getWarmupStepPerDay());
+        dto.setWarmupResetAt(settings.getWarmupResetAt());
         dto.setMaxAttempts(settings.getMaxAttempts());
 
         dto.setQuietHoursStart(settings.getQuietHoursStart());
@@ -194,6 +198,14 @@ public class WahaSettingsService {
         }
         int warmupStart = intValue(dto.getWarmupStartPerDay(), defaults.getWarmupStartPerDay(), 1, 10000, "Warm-up start");
         int warmupStep = intValue(dto.getWarmupStepPerDay(), defaults.getWarmupStepPerDay(), 0, 10000, "Warm-up step");
+        // Absent means "leave the armed restart alone"; blank means "clear it".
+        String warmupResetAt = dto.getWarmupResetAt() == null
+                ? null
+                : dto.getWarmupResetAt().trim();
+        if (warmupResetAt != null && !warmupResetAt.isEmpty() && !isIsoDateTime(warmupResetAt)) {
+            throw new IllegalArgumentException(
+                    "The warm-up restart moment must be an ISO date-time, e.g. 2026-12-05T09:00.");
+        }
         int maxAttempts = intValue(dto.getMaxAttempts(), defaults.getMaxAttempts(), 1, 10, "Maximum attempts");
 
         int quietStart = intValue(dto.getQuietHoursStart(), defaults.getQuietHoursStart(), 0, 23, "Quiet hours start");
@@ -241,6 +253,9 @@ public class WahaSettingsService {
         configurationService.setValue(KEY_MAX_PER_DAY, String.valueOf(maxPerDay));
         configurationService.setValue(KEY_WARMUP_START, String.valueOf(warmupStart));
         configurationService.setValue(KEY_WARMUP_STEP, String.valueOf(warmupStep));
+        if (warmupResetAt != null) {
+            configurationService.setValue(KEY_WARMUP_RESET, warmupResetAt);
+        }
         configurationService.setValue(KEY_MAX_ATTEMPTS, String.valueOf(maxAttempts));
         configurationService.setValue(KEY_QUIET_START, String.valueOf(quietStart));
         configurationService.setValue(KEY_QUIET_END, String.valueOf(quietEnd));
@@ -262,6 +277,19 @@ public class WahaSettingsService {
         cachedAt = 0L;
     }
 
+    /**
+     * Restarts the warm-up ramp from {@code moment}: that day becomes day 1 again, so the daily
+     * cap climbs from {@code warmupStartPerDay} instead of jumping straight back to
+     * {@code maxPerDay}. Called when WhatsApp reports a restriction; saving a blank value in
+     * Settings → WhatsApp clears it.
+     */
+    @Transactional
+    public void armWarmupReset(java.time.LocalDateTime moment) {
+        configurationService.setValue(KEY_WARMUP_RESET, moment == null ? "" : moment.withNano(0).toString());
+        invalidate();
+        log.info("WhatsApp warm-up restarted at {}: the daily cap will ramp up again", moment);
+    }
+
     // ─── resolution ───────────────────────────────────────────────────────────
 
     private WahaProperties copyDefaults() {
@@ -281,6 +309,11 @@ public class WahaSettingsService {
         p.setReadTimeoutMillis(defaults.getReadTimeoutMillis());
         p.setOfflineRetryMinutes(defaults.getOfflineRetryMinutes());
         p.setCapRetryMinutes(defaults.getCapRetryMinutes());
+        p.setRestrictedHoldMinutes(resolveInt(KEY_RESTRICTED_HOLD_MINUTES, defaults.getRestrictedHoldMinutes()));
+        String restrictedKeywords = resolveString(KEY_RESTRICTED_KEYWORDS, defaults.getRestrictedKeywords(),
+                defaults.getRestrictedKeywords());
+        // A blank list would silently switch the restriction guard off, so fall back to the default.
+        p.setRestrictedKeywords(restrictedKeywords.isBlank() ? defaults.getRestrictedKeywords() : restrictedKeywords);
 
         p.setColdDelayMinSeconds(resolveInt(KEY_COLD_DELAY_MIN, defaults.getColdDelayMinSeconds()));
         p.setColdDelayMaxSeconds(resolveInt(KEY_COLD_DELAY_MAX, defaults.getColdDelayMaxSeconds()));
@@ -293,6 +326,7 @@ public class WahaSettingsService {
         p.setMaxPerDay(resolveInt(KEY_MAX_PER_DAY, defaults.getMaxPerDay()));
         p.setWarmupStartPerDay(resolveInt(KEY_WARMUP_START, defaults.getWarmupStartPerDay()));
         p.setWarmupStepPerDay(resolveInt(KEY_WARMUP_STEP, defaults.getWarmupStepPerDay()));
+        p.setWarmupResetAt(resolveString(KEY_WARMUP_RESET, defaults.getWarmupResetAt(), ""));
         p.setMaxAttempts(resolveInt(KEY_MAX_ATTEMPTS, defaults.getMaxAttempts()));
 
         p.setQuietHoursStart(resolveInt(KEY_QUIET_START, defaults.getQuietHoursStart()));
@@ -358,6 +392,15 @@ public class WahaSettingsService {
     private void requireMinMax(int min, int max, String label) {
         if (min > max) {
             throw new IllegalArgumentException(label + ": the minimum cannot be higher than the maximum.");
+        }
+    }
+
+    private boolean isIsoDateTime(String value) {
+        try {
+            java.time.LocalDateTime.parse(value);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

@@ -235,10 +235,33 @@ public class WhatsAppDispatcher implements ScheduledJob {
                         message.getId(), session, retryAt, e.getMessage());
                 return;
             }
+            if (e.isAccountRestricted()) {
+                holdRestrictedChannel(message, channel, e);
+                return;
+            }
             outboundService.markAttemptFailed(message.getId(), e.getMessage(), e.isRetryable());
             log.warn("WhatsApp message {} to {} via session '{}' failed (retryable={}): {}",
                     message.getId(), PhoneUtils.mask(phone), session, e.isRetryable(), e.getMessage());
         }
+    }
+
+    /**
+     * WhatsApp reports a restricted number only in the send response. The message itself is fine,
+     * so: put it back, hold the whole number's queue, and restart the warm-up ramp — otherwise
+     * every tick would probe the restricted number and spend the backlog's attempts.
+     */
+    private void holdRestrictedChannel(WhatsAppOutboundMessage message, WhatsAppChannel channel,
+                                       WahaException cause) {
+        int holdMinutes = Math.max(1, wahaSettings.effective().getRestrictedHoldMinutes());
+        LocalDateTime retryAt = LocalDateTime.now().plusMinutes(holdMinutes);
+
+        outboundService.release(message.getId(), retryAt, cause.getMessage());
+        int held = outboundService.holdChannel(channel.getId(), retryAt, cause.getMessage());
+        wahaSettings.armWarmupReset(LocalDateTime.now());
+
+        log.warn("WhatsApp number '{}' looks restricted: message {} and {} other queued message(s) "
+                        + "held until {}, warm-up restarted ({})",
+                channel.getLabel(), message.getId(), Math.max(0, held - 1), retryAt, cause.getMessage());
     }
 
     /** Session state, cached briefly per session so an offline number is not polled every tick. */

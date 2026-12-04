@@ -96,14 +96,42 @@ public class WhatsAppRateLimiter {
     public int effectiveDailyCap(LocalDateTime now) {
         WahaProperties settings = settings();
         int max = settings.getMaxPerDay();
-        Optional<LocalDateTime> firstSentAt = outboundRepository.findFirstSentAt();
-        if (firstSentAt.isEmpty()) {
+        Optional<LocalDateTime> anchor = warmupAnchor();
+        if (anchor.isEmpty()) {
             return Math.min(max, settings.getWarmupStartPerDay());
         }
-        long dayNumber = warmupDayNumber(firstSentAt.get(), now);
+        long dayNumber = warmupDayNumber(anchor.get(), now);
         long ramped = settings.getWarmupStartPerDay()
                 + (dayNumber - 1) * (long) settings.getWarmupStepPerDay();
         return (int) Math.min(max, Math.max(settings.getWarmupStartPerDay(), ramped));
+    }
+
+    /**
+     * The moment the ramp counts from: the number's first send ever, or a later restart armed
+     * when it came back from a restriction. Without this, a number that has been sending for
+     * months would return to the full daily cap the instant a restriction lifted.
+     */
+    public Optional<LocalDateTime> warmupAnchor() {
+        Optional<LocalDateTime> firstSentAt = outboundRepository.findFirstSentAt();
+        LocalDateTime reset = warmupResetMoment();
+        if (reset == null) {
+            return firstSentAt;
+        }
+        return firstSentAt.filter(first -> first.isAfter(reset)).or(() -> Optional.of(reset));
+    }
+
+    /** The configured restart moment, or {@code null} when none is armed or it is unreadable. */
+    private LocalDateTime warmupResetMoment() {
+        String value = settings().getWarmupResetAt();
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDateTime.parse(value.trim());
+        } catch (Exception e) {
+            log.warn("WhatsApp warm-up restart '{}' is not an ISO date-time, ignoring it", value);
+            return null;
+        }
     }
 
     public long warmupDayNumber(LocalDateTime firstSentAt, LocalDateTime now) {

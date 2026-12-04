@@ -28,6 +28,8 @@ public class WahaSettingsDTO {
     private Integer maxPerDay;
     private Integer warmupStartPerDay;
     private Integer warmupStepPerDay;
+    /** ISO date-time the ramp restarts from; blank = normal (first send) behaviour. */
+    private String warmupResetAt;
     private Integer maxAttempts;
     private Integer quietHoursStart;
     private Integer quietHoursEnd;
@@ -95,6 +97,9 @@ public class WahaSettingsDTO {
 
     public Integer getWarmupStepPerDay() { return warmupStepPerDay; }
     public void setWarmupStepPerDay(Integer warmupStepPerDay) { this.warmupStepPerDay = warmupStepPerDay; }
+
+    public String getWarmupResetAt() { return warmupResetAt; }
+    public void setWarmupResetAt(String warmupResetAt) { this.warmupResetAt = warmupResetAt; }
 
     public Integer getMaxAttempts() { return maxAttempts; }
     public void setMaxAttempts(Integer maxAttempts) { this.maxAttempts = maxAttempts; }

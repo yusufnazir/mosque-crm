@@ -49,6 +49,8 @@ interface WahaSettings {
   maxPerDay?: number;
   warmupStartPerDay?: number;
   warmupStepPerDay?: number;
+  /** ISO date-time the ramp restarts from; empty = normal growth since the first send. */
+  warmupResetAt?: string;
   maxAttempts?: number;
   quietHoursStart?: number;
   quietHoursEnd?: number;
@@ -154,16 +156,17 @@ export default function SettingsPage() {
     webhookSecretConfigured: false,
     webhookPath: '/api/whatsapp/webhook',
     sessionStatus: undefined,
-    coldDelayMinSeconds: 15,
-    coldDelayMaxSeconds: 45,
-    conversationDelayMinSeconds: 5,
-    conversationDelayMaxSeconds: 15,
+    coldDelayMinSeconds: 180,
+    coldDelayMaxSeconds: 360,
+    conversationDelayMinSeconds: 45,
+    conversationDelayMaxSeconds: 90,
     typingMinSeconds: 2,
     typingMaxSeconds: 4,
-    maxPerHour: 20,
-    maxPerDay: 100,
+    maxPerHour: 8,
+    maxPerDay: 40,
     warmupStartPerDay: 20,
-    warmupStepPerDay: 20,
+    warmupStepPerDay: 10,
+    warmupResetAt: '',
     maxAttempts: 3,
     quietHoursStart: 20,
     quietHoursEnd: 9,
@@ -225,6 +228,7 @@ export default function SettingsPage() {
           maxPerDay: wahaSettings.maxPerDay,
           warmupStartPerDay: wahaSettings.warmupStartPerDay,
           warmupStepPerDay: wahaSettings.warmupStepPerDay,
+          warmupResetAt: wahaSettings.warmupResetAt,
           maxAttempts: wahaSettings.maxAttempts,
           quietHoursStart: wahaSettings.quietHoursStart,
           quietHoursEnd: wahaSettings.quietHoursEnd,
@@ -1510,6 +1514,26 @@ export default function SettingsPage() {
                     />
                   </div>
                   <p className="mt-2 text-xs text-gray-500">{t('settings.waha_caps_hint')}</p>
+                  {wahaSettings.warmupResetAt ? (
+                    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          {t('settings.waha_warmup_restarted')}{' '}
+                          <span className="font-mono">
+                            {wahaSettings.warmupResetAt.replace('T', ' ')}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setWahaSettings({ ...wahaSettings, warmupResetAt: '' })}
+                          className="font-medium text-emerald-700 underline underline-offset-2"
+                        >
+                          {t('settings.waha_warmup_clear')}
+                        </button>
+                      </div>
+                      <p className="mt-1 text-amber-800">{t('settings.waha_warmup_restarted_hint')}</p>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div>

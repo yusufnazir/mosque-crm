@@ -45,7 +45,19 @@ Resolution order: `configurations` row → environment variable → the default 
 | Retries before giving up | `WAHA_MAX_ATTEMPTS` | `WAHA_MAX_ATTEMPTS` | int | `3` | `WhatsAppOutboundService.markAttemptFailed` |
 | Hold-back when a number is offline | `WAHA_OFFLINE_RETRY_MINUTES` | — | minutes | `5` | `WhatsAppDispatcher` (no attempt is consumed) |
 | Back-off when the hourly cap is hit | `WAHA_CAP_RETRY_MINUTES` | — | minutes | `15` | `WhatsAppRateLimiter` |
+| Hold when WhatsApp reports the number as restricted | `WAHA_RESTRICTED_HOLD_MINUTES` | `WAHA_RESTRICTED_HOLD_MINUTES` | minutes | `120` | `WhatsAppDispatcher` |
+| Response fragments that mean "number restricted" | `WAHA_RESTRICTED_KEYWORDS` | `WAHA_RESTRICTED_KEYWORDS` | CSV | `restricted,restriction,temporarily blocked,blocked by whatsapp` | `WahaClient` |
+| Restart of the warm-up ramp | — | `WAHA_WARMUP_RESET_AT` | ISO date-time | *(empty = first send)* | `WhatsAppRateLimiter`, written by `WhatsAppDispatcher` |
 | Pacing, caps, warm-up, quiet hours, country code, conversation window | `WAHA_*` | `WAHA_*` | int | see `WahaProperties` | `WhatsAppRateLimiter`, `WhatsAppOutboundService` |
+
+**Pacing vs caps.** The delay between two messages and the hourly cap are two separate brakes, and
+the slower one wins. The shipped defaults describe a *quiet* number: `WAHA_MAX_PER_HOUR=8` (one
+message every 7.5 minutes on average) and `WAHA_MAX_PER_DAY=40`, with a 3–6 minute cold delay and
+45–90 s for a contact who replied. At that setting the hourly cap is the brake that binds and the
+delay only shapes the rhythm — which is what you want, because the cap is the number you can reason
+about. Raising the delay beyond `3600 / maxPerHour` hands the decision to the pacing instead; raising
+`WAHA_MAX_PER_HOUR` without raising the delay brings bursts back. Typing simulation (8–75 s, scaled
+by message length) is added on top of every delay.
 
 ### 2.2 Per number (`whatsapp_channels`, Settings → WhatsApp → Numbers)
 
@@ -240,3 +252,37 @@ afterwards comes back as WAHA's `message.ack` webhook, which this application st
 * Numbers, labels, sessions, webhook URLs, tokens and event lists are channel rows.
 * Timeouts, caps, retry counts and the opt-out keyword list are settings.
 * Session names appear only in migration 201 (reading the previous configuration) and in docs.
+
+## 8. When WhatsApp restricts the number
+
+WhatsApp can restrict an account for "spam, automated or bulk messaging". While restricted it
+still accepts replies inside existing chats but refuses to start new chats, and it reports the
+refusal only in the send response body — the HTTP status is not distinctive.
+
+The dispatcher treats that as a property of **the number**, not of the message:
+
+1. `WahaClient` matches the response body against `WAHA_RESTRICTED_KEYWORDS` and throws
+   `WahaException` with `accountRestricted = true`.
+2. `WhatsAppDispatcher` releases the claimed message and calls
+   `holdChannel(channelId, retryAt, reason)`, which pushes **every** queued message of that number
+   to `now + WAHA_RESTRICTED_HOLD_MINUTES`. No delivery attempt is spent, so nothing is marked
+   `FAILED` — a restriction costs time, not the queue.
+3. The warm-up ramp is restarted (`WAHA_WARMUP_RESET_AT = now`), so once sending resumes the daily
+   cap climbs again from `WAHA_WARMUP_START_PER_DAY` instead of jumping straight back to
+   `WAHA_MAX_PER_DAY`. Settings → WhatsApp shows the moment and a **Clear and grow normally**
+   button; saving an empty value there removes the restart.
+
+Without step 3 an established number returns to its full daily cap the moment the restriction
+lifts, which is the fastest way to earn the next (or a permanent) restriction.
+
+Operationally, while the account is restricted:
+
+* Do **not** press *Start sending now* or retry rows manually: both bypass quiet hours and probe
+  the restricted number on every tick.
+* Consider pausing `whatsapp.dispatcher` (Schedulers) or disabling the channel — a disabled channel
+  is excluded from `findDueForUpdate`, so its rows are never claimed at all.
+* Keep flows on separate numbers (`WAHA_CHANNEL_FLOW_*`, §2.3) so a restricted campaign number does
+  not also stop account-activation messages.
+
+A full backlog after a long restriction is still a bulk burst. Resume in small daily batches, and
+prefer messaging people who wrote to the number (the `CONVERSATION` profile) over cold contacts.
