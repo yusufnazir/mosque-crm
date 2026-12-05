@@ -71,6 +71,41 @@ class WhatsAppDispatcherTest {
     }
 
     @Test
+    void aSuccessfulSendRePacesTheWholeQueueNotEmptyJustTheNextRow() {
+        WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
+        message.setId(42L);
+        message.setChannelId(1L);
+        message.setWahaSession("members");
+        message.setRecipientPhone("+5971234567");
+        message.setRenderedBody("Hello");
+
+        WhatsAppChannel channel = new WhatsAppChannel();
+        channel.setId(1L);
+        channel.setLabel("Members");
+        channel.setWahaSession("members");
+        channel.setEnabled(true);
+
+        WahaProperties settings = new WahaProperties();
+        settings.setTypingMinSeconds(0);
+        settings.setTypingMaxSeconds(0);
+
+        when(wahaClient.isConfigured()).thenReturn(true);
+        when(rateLimiter.check(any())).thenReturn(WhatsAppRateLimiter.Decision.allow());
+        when(outboundService.claimNext()).thenReturn(Optional.of(message));
+        when(channelService.findById(1L)).thenReturn(Optional.of(channel));
+        when(wahaClient.status("members")).thenReturn(WahaSessionStatus.WORKING);
+        when(optOutRepository.existsByChannelIdAndPhoneE164(1L, "+5971234567")).thenReturn(false);
+        when(optOutRepository.existsByPhoneE164AndChannelIdIsNull("+5971234567")).thenReturn(false);
+        when(wahaSettings.effective()).thenReturn(settings);
+        when(wahaClient.sendText(eq("members"), anyString(), eq("Hello"))).thenReturn("wa-message-id");
+
+        dispatcher.tick();
+
+        verify(outboundService).markSent(eq(42L), eq("wa-message-id"));
+        verify(outboundService).resequenceQueueAfterSend(any(LocalDateTime.class));
+    }
+
+    @Test
     void aSocketDropHoldsTheMessageWithoutUsingADeliveryAttempt() {
         WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
         message.setId(42L);

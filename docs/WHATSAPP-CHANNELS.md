@@ -59,6 +59,13 @@ about. Raising the delay beyond `3600 / maxPerHour` hands the decision to the pa
 `WAHA_MAX_PER_HOUR` without raising the delay brings bursts back. Typing simulation (8–75 s, scaled
 by message length) is added on top of every delay.
 
+**Pacing is enforced twice.** After every successful send the dispatcher re-paces the whole waiting
+queue — the next message keeps a randomized delay from the *real* send moment and every message
+behind it is pushed out the same way — so raising the delay also stretches a backlog that was queued
+under older settings or while sending was paused. On top of that, a due message is only claimed when
+the last successful send is at least the configured minimum older, so no pause, restart or settings
+change can ever release a burst of messages seconds apart (`WhatsAppOutboundService.claimNext`).
+
 ### 2.2 Per number (`whatsapp_channels`, Settings → WhatsApp → Numbers)
 
 | Column | Meaning | Default |

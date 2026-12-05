@@ -35,11 +35,12 @@ import com.mosque.crm.waha.WahaSessionStatus;
  *   <li>asks the rate limiter whether sending is allowed right now (quiet hours, hourly and
  *       warm-up daily caps). If not, the whole queue is pushed to the next permitted moment;</li>
  *   <li>claims exactly one due message from an enabled channel (pessimistic lock, so instances
- *       cannot double-send);</li>
+ *       cannot double-send) — never sooner than one randomized delay after the previous
+ *       send, even when a backlog is overdue;</li>
  *   <li>checks that this message's session is connected (cached briefly per session) — a number
  *       that is offline holds its messages instead of burning delivery attempts;</li>
- *   <li>shows a typing indicator for 2–4 s scaled to the message length, sends it, then pushes
- *       the next queued message out by a randomized delay.</li>
+ *   <li>shows a typing indicator for 2–4 s scaled to the message length, sends it, then re-paces
+ *       the whole waiting queue by randomized delays from the real send moment.</li>
  * </ol>
  *
  * Registered as a {@link ScheduledJob} so the platform admin can pause sending, change the
@@ -218,7 +219,7 @@ public class WhatsAppDispatcher implements ScheduledJob {
                     : wahaClient.sendText(session, chatId, message.getRenderedBody());
 
             outboundService.markSent(message.getId(), waMessageId);
-            outboundService.paceNextQueued(LocalDateTime.now());
+            outboundService.resequenceQueueAfterSend(LocalDateTime.now());
 
             log.info("WhatsApp message {} sent to {} via session '{}' (campaign {})",
                     message.getId(), PhoneUtils.mask(phone), session, message.getCampaignId());

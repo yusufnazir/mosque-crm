@@ -59,6 +59,9 @@ public class WhatsAppOutboundService {
     /** Per-recipient skip lines written to the log before falling back to a summary line. */
     private static final int MAX_SKIP_LOG_LINES = 100;
 
+    /** Queued rows re-paced after each send; enough to cover a long pause without touching a huge table. */
+    private static final int RESEQUENCE_BATCH = 100;
+
     private final WhatsAppOutboundRepository outboundRepository;
     private final WhatsAppOptOutRepository optOutRepository;
     private final WhatsAppInboundRepository inboundRepository;
@@ -294,18 +297,15 @@ public class WhatsAppOutboundService {
     /**
      * Claims the next due message and marks it SENDING. Runs in its own transaction with a
      * pessimistic lock so two app instances can never claim the same row.
+     *
+     * Being due is not enough: the row also has to be past the pacing floor of the previous
+     * send. Rows queued while sending was paused are overdue all at once, and without this
+     * check the queue would drain them back-to-back the moment the scheduler is enabled.
      */
     @Transactional
     public Optional<WhatsAppOutboundMessage> claimNext() {
-        List<WhatsAppOutboundMessage> due = outboundRepository.findDueForUpdate(
-                LocalDateTime.now(), PageRequest.of(0, 1));
-        if (due.isEmpty()) {
-            return Optional.empty();
-        }
-        WhatsAppOutboundMessage message = due.get(0);
-        message.setStatus(WhatsAppOutboundMessage.Status.SENDING);
-        outboundRepository.save(message);
-        return Optional.of(message);
+        LocalDateTime now = LocalDateTime.now();
+        return claimPaced(outboundRepository.findDueForUpdate(now, PageRequest.of(0, 1)), now);
     }
 
     /**
@@ -314,15 +314,40 @@ public class WhatsAppOutboundService {
      */
     @Transactional
     public Optional<WhatsAppOutboundMessage> claimNextIgnoringQuietHours() {
-        List<WhatsAppOutboundMessage> due = outboundRepository.findDueIgnoringQuietHoursForUpdate(
-                LocalDateTime.now(), PageRequest.of(0, 1));
+        LocalDateTime now = LocalDateTime.now();
+        return claimPaced(
+                outboundRepository.findDueIgnoringQuietHoursForUpdate(now, PageRequest.of(0, 1)), now);
+    }
+
+    private Optional<WhatsAppOutboundMessage> claimPaced(List<WhatsAppOutboundMessage> due, LocalDateTime now) {
         if (due.isEmpty()) {
             return Optional.empty();
         }
         WhatsAppOutboundMessage message = due.get(0);
+        LocalDateTime floor = pacingFloor(message);
+        if (floor != null && now.isBefore(floor)) {
+            log.debug("WhatsApp message {} is due but carries until {}: the last send is too recent",
+                    message.getId(), floor);
+            return Optional.empty();
+        }
         message.setStatus(WhatsAppOutboundMessage.Status.SENDING);
         outboundRepository.save(message);
         return Optional.of(message);
+    }
+
+    /** Earliest moment this message may leave, measured from the most recent successful send. */
+    private LocalDateTime pacingFloor(WhatsAppOutboundMessage message) {
+        return outboundRepository.findLastSentAt()
+                .map(sentAt -> sentAt.plusSeconds(minDelaySeconds(message)))
+                .orElse(null);
+    }
+
+    private int minDelaySeconds(WhatsAppOutboundMessage message) {
+        String profile = effectiveProfile(message.getChannelId(), message.getRecipientPhone(), message.getProfile());
+        WahaProperties settings = settings();
+        return WhatsAppOutboundMessage.Profile.CONVERSATION.equals(profile)
+                ? Math.max(1, settings.getConversationDelayMinSeconds())
+                : Math.max(1, settings.getColdDelayMinSeconds());
     }
 
     /**
@@ -476,29 +501,54 @@ public class WhatsAppOutboundService {
     }
 
     /**
-     * After a successful send, push the next queued message out to at least
-     * {@code sentAt + randomized delay}, so the spacing reflects the real send moment.
+     * After a successful send, re-paces the whole queue that is still waiting: the next message
+     * keeps at least a randomized delay from the real send moment, and every message behind it is
+     * pushed out the same way.
+     *
+     * Re-pacing only the next row is not enough — rows left over from while sending was paused,
+     * or queued under older (shorter) delays, are all overdue at once and would drain in a burst.
+     * Only a bounded batch is touched: anything beyond it is already further away than the batch,
+     * and the claim floor in {@link #claimNext()} keeps the real gap correct regardless.
+     *
+     * @return the number of queued messages whose planned send time moved
      */
     @Transactional
-    public void paceNextQueued(LocalDateTime sentAt) {
-        List<WhatsAppOutboundMessage> next = outboundRepository.findNextQueued(PageRequest.of(0, 1));
-        if (next.isEmpty()) {
-            return;
+    public int resequenceQueueAfterSend(LocalDateTime sentAt) {
+        List<WhatsAppOutboundMessage> queued =
+                outboundRepository.findNextQueued(PageRequest.of(0, RESEQUENCE_BATCH));
+        LocalDateTime cursor = sentAt;
+        int changed = 0;
+        for (int i = 0; i < queued.size(); i++) {
+            WhatsAppOutboundMessage message = queued.get(i);
+            // Only the row that goes out first can be in a live conversation; the rest keep the
+            // profile they were queued with, so this stays one inbound lookup per send.
+            String profile = i == 0
+                    ? effectiveProfile(message.getChannelId(), message.getRecipientPhone(), message.getProfile())
+                    : message.getProfile();
+            LocalDateTime floor = cursor.plusSeconds(pacingSeconds(profile, message));
+            if (message.getNextAttemptAt() == null || message.getNextAttemptAt().isBefore(floor)) {
+                message.setNextAttemptAt(floor);
+                outboundRepository.save(message);
+                changed++;
+            }
+            cursor = message.getNextAttemptAt();
         }
-        WhatsAppOutboundMessage message = next.get(0);
-        String profile = effectiveProfile(message.getChannelId(), message.getRecipientPhone(), message.getProfile());
-        int pacingSeconds = randomDelaySeconds(profile);
+        if (changed > 0) {
+            log.info("WhatsApp queue re-paced after the send at {}: {} message(s) moved, next at {}",
+                    sentAt, changed, queued.get(0).getNextAttemptAt());
+        }
+        return changed;
+    }
+
+    /** Gap this message keeps from the one sent before it: randomized delay + length/media time. */
+    private int pacingSeconds(String profile, WhatsAppOutboundMessage message) {
         int bodySeconds = message.getRenderedBody() == null
                 ? 0
                 : Math.min(60, Math.max(0, (message.getRenderedBody().length() - 120) / 20));
         int mediaSeconds = message.hasMedia()
                 ? ThreadLocalRandom.current().nextInt(20, 41)
                 : 0;
-        LocalDateTime earliest = sentAt.plusSeconds(pacingSeconds + bodySeconds + mediaSeconds);
-        if (message.getNextAttemptAt() == null || message.getNextAttemptAt().isBefore(earliest)) {
-            message.setNextAttemptAt(earliest);
-            outboundRepository.save(message);
-        }
+        return randomDelaySeconds(profile) + bodySeconds + mediaSeconds;
     }
 
     /** A contact who replied on this number recently gets the shorter "conversation" spacing. */

@@ -50,6 +50,10 @@ public interface WhatsAppOutboundRepository extends JpaRepository<WhatsAppOutbou
     @Query("SELECT MIN(m.sentAt) FROM WhatsAppOutboundMessage m WHERE m.status = 'SENT'")
     Optional<LocalDateTime> findFirstSentAt();
 
+    /** Most recent successful send — the pacing floor of the next message is measured from it. */
+    @Query("SELECT MAX(m.sentAt) FROM WhatsAppOutboundMessage m WHERE m.status = 'SENT'")
+    Optional<LocalDateTime> findLastSentAt();
+
     /**
      * One claimable message, locked so that concurrent app instances cannot send the same row.
      * Rows queued for a disabled (or deleted) channel are skipped: that number must not be used.

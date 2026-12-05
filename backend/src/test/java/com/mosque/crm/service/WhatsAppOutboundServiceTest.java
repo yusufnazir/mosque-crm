@@ -300,6 +300,141 @@ class WhatsAppOutboundServiceTest {
     }
 
     @Test
+    void claimNextHoldsAnOverdueMessageUntilThePreviousSendIsOldEnough() {
+        com.mosque.crm.config.WahaProperties settings = new com.mosque.crm.config.WahaProperties();
+        settings.setColdDelayMinSeconds(180);
+        settings.setColdDelayMaxSeconds(360);
+        when(wahaSettings.effective()).thenReturn(settings);
+
+        WhatsAppOutboundMessage overdue = message(WhatsAppOutboundMessage.Status.QUEUED);
+        overdue.setChannelId(1L);
+        overdue.setNextAttemptAt(LocalDateTime.now().minusHours(2));
+        when(outboundRepository.findDueForUpdate(any(), any())).thenReturn(java.util.List.of(overdue));
+        when(outboundRepository.findLastSentAt()).thenReturn(Optional.of(LocalDateTime.now().minusSeconds(30)));
+        when(inboundRepository.existsByChannelIdAndFromPhoneAndReceivedAtAfter(
+                org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(false);
+
+        assertThat(service.claimNext()).isEmpty();
+        assertThat(overdue.getStatus()).isEqualTo(WhatsAppOutboundMessage.Status.QUEUED);
+        verify(outboundRepository, never()).save(overdue);
+    }
+
+    @Test
+    void claimNextSendsAgainOnceThePreviousSendIsOldEnough() {
+        com.mosque.crm.config.WahaProperties settings = new com.mosque.crm.config.WahaProperties();
+        settings.setColdDelayMinSeconds(180);
+        settings.setColdDelayMaxSeconds(360);
+        when(wahaSettings.effective()).thenReturn(settings);
+
+        WhatsAppOutboundMessage overdue = message(WhatsAppOutboundMessage.Status.QUEUED);
+        overdue.setChannelId(1L);
+        overdue.setNextAttemptAt(LocalDateTime.now().minusHours(2));
+        when(outboundRepository.findDueForUpdate(any(), any())).thenReturn(java.util.List.of(overdue));
+        when(outboundRepository.findLastSentAt()).thenReturn(Optional.of(LocalDateTime.now().minusSeconds(200)));
+        when(inboundRepository.existsByChannelIdAndFromPhoneAndReceivedAtAfter(
+                org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(false);
+
+        assertThat(service.claimNext()).contains(overdue);
+        assertThat(overdue.getStatus()).isEqualTo(WhatsAppOutboundMessage.Status.SENDING);
+    }
+
+    @Test
+    void aSendRePacesEveryOverdueMessageBehindIt() {
+        com.mosque.crm.config.WahaProperties settings = new com.mosque.crm.config.WahaProperties();
+        settings.setColdDelayMinSeconds(180);
+        settings.setColdDelayMaxSeconds(180);
+        settings.setConversationDelayMinSeconds(45);
+        settings.setConversationDelayMaxSeconds(90);
+        when(wahaSettings.effective()).thenReturn(settings);
+
+        WhatsAppOutboundMessage first = message(WhatsAppOutboundMessage.Status.QUEUED);
+        first.setChannelId(1L);
+        first.setNextAttemptAt(LocalDateTime.now().minusHours(2));
+        WhatsAppOutboundMessage second = message(WhatsAppOutboundMessage.Status.QUEUED);
+        second.setId(43L);
+        second.setChannelId(1L);
+        second.setNextAttemptAt(LocalDateTime.now().minusHours(1));
+        WhatsAppOutboundMessage third = message(WhatsAppOutboundMessage.Status.QUEUED);
+        third.setId(44L);
+        third.setChannelId(1L);
+        third.setNextAttemptAt(LocalDateTime.now().minusMinutes(30));
+        when(outboundRepository.findNextQueued(any())).thenReturn(java.util.List.of(first, second, third));
+        when(outboundRepository.save(any(WhatsAppOutboundMessage.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(inboundRepository.existsByChannelIdAndFromPhoneAndReceivedAtAfter(
+                org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(false);
+
+        LocalDateTime sentAt = LocalDateTime.now();
+        int changed = service.resequenceQueueAfterSend(sentAt);
+
+        assertThat(changed).isEqualTo(3);
+        assertThat(first.getNextAttemptAt()).isAfterOrEqualTo(sentAt.plusSeconds(180));
+        assertThat(second.getNextAttemptAt()).isAfterOrEqualTo(first.getNextAttemptAt().plusSeconds(180));
+        assertThat(third.getNextAttemptAt()).isAfterOrEqualTo(second.getNextAttemptAt().plusSeconds(180));
+    }
+
+    @Test
+    void anOverdueBacklogNeverReleasesTwoMessagesWithinTheConfiguredDelay() {
+        com.mosque.crm.config.WahaProperties settings = new com.mosque.crm.config.WahaProperties();
+        settings.setColdDelayMinSeconds(180);
+        settings.setColdDelayMaxSeconds(180);
+        settings.setConversationDelayMinSeconds(45);
+        settings.setConversationDelayMaxSeconds(90);
+        when(wahaSettings.effective()).thenReturn(settings);
+
+        WhatsAppOutboundMessage first = message(WhatsAppOutboundMessage.Status.QUEUED);
+        first.setChannelId(1L);
+        first.setNextAttemptAt(LocalDateTime.now().minusHours(3));
+        WhatsAppOutboundMessage second = message(WhatsAppOutboundMessage.Status.QUEUED);
+        second.setId(43L);
+        second.setChannelId(1L);
+        second.setNextAttemptAt(LocalDateTime.now().minusHours(2));
+        WhatsAppOutboundMessage third = message(WhatsAppOutboundMessage.Status.QUEUED);
+        third.setId(44L);
+        third.setChannelId(1L);
+        third.setNextAttemptAt(LocalDateTime.now().minusHours(1));
+        java.util.List<WhatsAppOutboundMessage> queue = java.util.List.of(first, second, third);
+
+        java.util.concurrent.atomic.AtomicReference<Optional<LocalDateTime>> lastSent =
+                new java.util.concurrent.atomic.AtomicReference<>(Optional.of(LocalDateTime.now().minusHours(10)));
+        when(outboundRepository.findDueForUpdate(any(), any())).thenAnswer(invocation -> {
+            LocalDateTime now = invocation.getArgument(0);
+            return queue.stream()
+                    .filter(m -> WhatsAppOutboundMessage.Status.QUEUED.equals(m.getStatus()))
+                    .filter(m -> !m.getNextAttemptAt().isAfter(now))
+                    .limit(1)
+                    .collect(java.util.stream.Collectors.toList());
+        });
+        when(outboundRepository.findNextQueued(any())).thenAnswer(invocation -> queue.stream()
+                .filter(m -> WhatsAppOutboundMessage.Status.QUEUED.equals(m.getStatus()))
+                .collect(java.util.stream.Collectors.toList()));
+        when(outboundRepository.findLastSentAt()).thenAnswer(invocation -> lastSent.get());
+        when(outboundRepository.save(any(WhatsAppOutboundMessage.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(inboundRepository.existsByChannelIdAndFromPhoneAndReceivedAtAfter(
+                org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(false);
+
+        assertThat(service.claimNext()).contains(first);
+
+        // The dispatcher sends the claimed row and records when it left
+        first.setStatus(WhatsAppOutboundMessage.Status.SENT);
+        lastSent.set(Optional.of(LocalDateTime.now()));
+        service.resequenceQueueAfterSend(LocalDateTime.now());
+
+        assertThat(service.claimNext()).isEmpty();
+        assertThat(second.getStatus()).isEqualTo(WhatsAppOutboundMessage.Status.QUEUED);
+        assertThat(third.getStatus()).isEqualTo(WhatsAppOutboundMessage.Status.QUEUED);
+    }
+
+    @Test
     void startSendingNowRequiresManagePermission() {
         when(authorizationService.hasPermission("whatsapp.manage")).thenReturn(false);
 
