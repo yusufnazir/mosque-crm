@@ -92,6 +92,19 @@ public interface WhatsAppOutboundRepository extends JpaRepository<WhatsAppOutbou
     @Query("SELECT m FROM WhatsAppOutboundMessage m WHERE m.status = 'QUEUED' ORDER BY m.nextAttemptAt ASC, m.id ASC")
     List<WhatsAppOutboundMessage> findNextQueued(Pageable pageable);
 
+    /**
+     * Rows claimed by a worker that never reported a result — the process died between the claim
+     * ({@code SENDING}) and {@code markSent}/{@code markAttemptFailed}, or something other than a
+     * {@code WahaException} escaped the send. Left alone they block the number's queue forever
+     * ({@code countPendingForPhoneAndChannel}). The Hibernate organization filter does not apply
+     * because the sweeper runs outside a tenant context, like {@link #findDueForUpdate}.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM WhatsAppOutboundMessage m WHERE m.status = 'SENDING' AND m.updatedAt < :cutoff "
+            + "ORDER BY m.id ASC")
+    List<WhatsAppOutboundMessage> findStaleSendingForUpdate(
+            @Param("cutoff") LocalDateTime cutoff, Pageable pageable);
+
     /** Latest planned send time in the queue — used to keep new campaigns from bunching up. */
     @Query("SELECT MAX(m.nextAttemptAt) FROM WhatsAppOutboundMessage m WHERE m.status = 'QUEUED'")
     Optional<LocalDateTime> findLastQueuedNextAttempt();
@@ -118,6 +131,20 @@ public interface WhatsAppOutboundRepository extends JpaRepository<WhatsAppOutbou
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<WhatsAppOutboundMessage> findByRecipientPhoneAndStatus(String recipientPhone, String status);
+
+    /**
+     * Cancels activation messages still waiting for a number, so a freshly issued activation link
+     * can take their place instead of being skipped as {@code ALREADY_QUEUED}.
+     *
+     * <p>Only {@code QUEUED} rows are touched: a row being sent at this very moment stays, and the
+     * caller will see it as pending.</p>
+     */
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE WhatsAppOutboundMessage m SET m.status = 'CANCELLED', m.lastError = :reason "
+            + "WHERE m.recipientPhone = :phone AND m.channelId = :channelId "
+            + "AND m.status = 'QUEUED' AND m.activationUrl IS NOT NULL")
+    int cancelPendingActivation(@Param("phone") String phone, @Param("channelId") Long channelId,
+                                @Param("reason") String reason);
 
     @Query("SELECT COUNT(m) FROM WhatsAppOutboundMessage m WHERE m.recipientPhone = :phone AND m.status IN ('QUEUED', 'SENDING')")
     long countPendingForPhone(@Param("phone") String phone);

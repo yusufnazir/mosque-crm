@@ -58,12 +58,16 @@ public class WhatsAppDispatcher implements ScheduledJob {
     /** A session whose state is known is not polled more often than this. */
     private static final long SESSION_CACHE_MILLIS = 60_000L;
 
+    /** Used when the effective settings cannot be read (a broken settings row must not stop recovery). */
+    private static final int DEFAULT_STALE_SENDING_MINUTES = 10;
+
     private final WhatsAppOutboundService outboundService;
     private final WhatsAppRateLimiter rateLimiter;
     private final WhatsAppOptOutRepository optOutRepository;
     private final WhatsAppChannelService channelService;
     private final WahaClient wahaClient;
     private final WahaSettingsService wahaSettings;
+    private final ActivationLinkService activationLinkService;
 
     /** Last known state per WAHA session, so an offline number is not polled every tick. */
     private final Map<String, CachedStatus> sessionStates = new ConcurrentHashMap<>();
@@ -76,13 +80,15 @@ public class WhatsAppDispatcher implements ScheduledJob {
                               WhatsAppOptOutRepository optOutRepository,
                               WhatsAppChannelService channelService,
                               WahaClient wahaClient,
-                              WahaSettingsService wahaSettings) {
+                              WahaSettingsService wahaSettings,
+                              ActivationLinkService activationLinkService) {
         this.outboundService = outboundService;
         this.rateLimiter = rateLimiter;
         this.optOutRepository = optOutRepository;
         this.channelService = channelService;
         this.wahaClient = wahaClient;
         this.wahaSettings = wahaSettings;
+        this.activationLinkService = activationLinkService;
     }
 
     // ─── ScheduledJob ─────────────────────────────────────────────────────────
@@ -124,6 +130,7 @@ public class WhatsAppDispatcher implements ScheduledJob {
 
     /** One dispatch pass. Kept public so it can be invoked directly in tests. */
     public void tick() {
+        recoverStaleClaims();
         if (!wahaClient.isConfigured()) {
             return;
         }
@@ -166,6 +173,30 @@ public class WhatsAppDispatcher implements ScheduledJob {
         }
     }
 
+    /**
+     * Repairs rows a previous worker claimed and never finished. Runs before the configured-check,
+     * so an installation whose WAHA is not set up (or a queue inside quiet hours) still recovers
+     * from an interrupted send instead of carrying a phantom SENDING row forever. Only the job
+     * itself has to be enabled.
+     *
+     * A failure here must never stop the poller, so it is caught separately from the tick body.
+     */
+    private void recoverStaleClaims() {
+        try {
+            WahaProperties settings = wahaSettings.effective();
+            int minutes = settings == null
+                    ? DEFAULT_STALE_SENDING_MINUTES
+                    : settings.getStaleSendingMinutes();
+            int recovered = outboundService.reapStaleSending(minutes);
+            if (recovered > 0) {
+                log.warn("WhatsApp queue recovery: {} message(s) had been left in SENDING and are now FAILED",
+                        recovered);
+            }
+        } catch (Exception e) {
+            log.warn("WhatsApp queue recovery failed, leaving the queue untouched: {}", e.getMessage());
+        }
+    }
+
     private void send(WhatsAppOutboundMessage message) {
         String phone = message.getRecipientPhone();
 
@@ -204,6 +235,12 @@ public class WhatsAppDispatcher implements ScheduledJob {
                 || optOutRepository.existsByPhoneE164AndChannelIdIsNull(phone)) {
             outboundService.markSkipped(message.getId(), "Recipient opted out before sending");
             log.info("Skipped WhatsApp message {}: {} opted out", message.getId(), PhoneUtils.mask(phone));
+            return;
+        }
+
+        // An activation message may have waited days in the paced queue, so the token it carries
+        // can have expired meanwhile. Refresh it now; never deliver a dead set-password link.
+        if (!ensureUsableActivationLink(message)) {
             return;
         }
 
@@ -279,6 +316,76 @@ public class WhatsAppDispatcher implements ScheduledJob {
 
     private void invalidate(String session) {
         sessionStates.remove(session);
+    }
+
+    /**
+     * Makes sure an account-activation message carries a link that still works.
+     *
+     * <p>The link and its token were fixed when the account was created, while the row can wait
+     * days in the rate-limited queue. When the token has expired, a fresh one is issued and the
+     * URL is rewritten in the stored text just before the message leaves.</p>
+     *
+     * @return {@code false} when the message must not be sent (its account no longer exists, or
+     *         the expired link could not be rewritten); {@code true} otherwise
+     */
+    private boolean ensureUsableActivationLink(WhatsAppOutboundMessage message) {
+        if (message.getActivationUrl() == null || message.getActivationUrl().isBlank()) {
+            return true;
+        }
+        try {
+            ActivationLinkService.RefreshResult result = activationLinkService.refresh(
+                    message.getActivationUrl(), message.getAccountUsername());
+            if (result.outcome() == ActivationLinkService.Outcome.USER_UNKNOWN) {
+                outboundService.markSkipped(message.getId(),
+                        "The activation link was not refreshed: the account it belongs to no longer exists");
+                log.warn("Skipped WhatsApp message {}: activation account '{}' no longer exists",
+                        message.getId(), message.getAccountUsername());
+                return false;
+            }
+            if (result.outcome() == ActivationLinkService.Outcome.REFRESHED) {
+                String oldUrl = message.getActivationUrl();
+                String rewritten = rewriteActivationUrl(message.getRenderedBody(), oldUrl, result.url());
+                if (rewritten == null) {
+                    outboundService.markSkipped(message.getId(),
+                            "The activation link expired and could not be updated in the message text");
+                    log.warn("Skipped WhatsApp message {}: its expired activation link is not in the body",
+                            message.getId());
+                    return false;
+                }
+                message.setActivationUrl(result.url());
+                message.setRenderedBody(rewritten);
+                outboundService.saveMessage(message);
+                log.info("WhatsApp message {} carries a refreshed activation link (the queued one had expired)",
+                        message.getId());
+            }
+            return true;
+        } catch (Exception e) {
+            // A refresh problem must never stop the queue: the message goes out as it was queued.
+            log.warn("Could not refresh the activation link of WhatsApp message {}: {}",
+                    message.getId(), e.getMessage());
+            return true;
+        }
+    }
+
+    /**
+     * Rewrites the set-password URL inside the message text.
+     *
+     * @return the updated text, or {@code null} when the old link cannot be found (in which case
+     *         sending the message would deliver a dead link)
+     */
+    private static String rewriteActivationUrl(String body, String oldUrl, String newUrl) {
+        if (body == null) {
+            return null;
+        }
+        if (body.contains(oldUrl)) {
+            return body.replace(oldUrl, newUrl);
+        }
+        String oldToken = ActivationLinkService.tokenOf(oldUrl);
+        String newToken = ActivationLinkService.tokenOf(newUrl);
+        if (oldToken != null && newToken != null && body.contains(oldToken)) {
+            return body.replace(oldToken, newToken);
+        }
+        return null;
     }
 
     /**

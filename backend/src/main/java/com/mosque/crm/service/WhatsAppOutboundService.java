@@ -62,6 +62,17 @@ public class WhatsAppOutboundService {
     /** Queued rows re-paced after each send; enough to cover a long pause without touching a huge table. */
     private static final int RESEQUENCE_BATCH = 100;
 
+    /** Stale claims repaired per sweep; a larger backlog is finished on the following ticks. */
+    private static final int STALE_SENDING_BATCH = 100;
+
+    /**
+     * Reason stored on a row recovered from a claim whose worker never reported a result. It is
+     * deliberately explicit: the message may or may not have left the phone, so it is never
+     * re-sent automatically.
+     */
+    static final String STALE_SENDING_ERROR = "Interrupted while sending: no result was recorded. "
+            + "Retry the message if it did not arrive.";
+
     private final WhatsAppOutboundRepository outboundRepository;
     private final WhatsAppOptOutRepository optOutRepository;
     private final WhatsAppInboundRepository inboundRepository;
@@ -161,6 +172,17 @@ public class WhatsAppOutboundService {
                 result.addSkipped(recipient.name(), recipient.rawPhone(),
                         WhatsAppSkippedRecipientDTO.Reason.OPT_OUT, describe(WhatsAppSkippedRecipientDTO.Reason.OPT_OUT));
                 continue;
+            }
+            if (request.getActivationUrl() != null && !request.getActivationUrl().isBlank()) {
+                // A resend supersedes an older activation link still waiting for this number.
+                // Without this the new message would be dropped as ALREADY_QUEUED and the member
+                // would only ever receive the stale link (or none at all).
+                int superseded = outboundRepository.cancelPendingActivation(phone, channel.getId(),
+                        "Superseded by a newer activation link");
+                if (superseded > 0) {
+                    log.info("Cancelled {} older activation message(s) for {} before queuing the new link",
+                            superseded, PhoneUtils.mask(phone));
+                }
             }
             if (outboundRepository.countPendingForPhoneAndChannel(phone, channel.getId()) > 0) {
                 result.incrementSkippedDuplicate();
@@ -295,6 +317,44 @@ public class WhatsAppOutboundService {
     // ==================== Queue operations (worker) ====================
 
     /**
+     * Recovers messages a dead worker left in {@link WhatsAppOutboundMessage.Status#SENDING}.
+     *
+     * Claiming sets SENDING and commits, so a JVM that dies between the claim and
+     * {@code markSent}/{@code markAttemptFailed} — a deploy, an OOM kill, a host reboot, or any
+     * exception other than a {@code WahaException} — leaves the row claimed for good. Nothing
+     * else ever picks it up: it no longer matches the queued queries, and
+     * {@code countPendingForPhoneAndChannel} counts it as pending, so every new campaign for that
+     * number is skipped as {@code ALREADY_QUEUED}.
+     *
+     * The sweeper does <strong>not</strong> re-send. Nobody knows whether the message left the
+     * phone, and a silent duplicate is worse for the recipient than a message an administrator
+     * retries deliberately from the queue, so the row is marked FAILED with an explicit reason.
+     *
+     * @param staleAfterMinutes how long a row may stay in SENDING before it is presumed abandoned
+     * @return the number of rows recovered
+     */
+    @Transactional
+    public int reapStaleSending(int staleAfterMinutes) {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(Math.max(1, staleAfterMinutes));
+        List<WhatsAppOutboundMessage> stale = outboundRepository.findStaleSendingForUpdate(
+                cutoff, PageRequest.of(0, STALE_SENDING_BATCH));
+        for (WhatsAppOutboundMessage message : stale) {
+            message.setStatus(WhatsAppOutboundMessage.Status.FAILED);
+            message.setLastError(STALE_SENDING_ERROR);
+            outboundRepository.save(message);
+            log.warn("WhatsApp message {} to {} (campaign {}) was stuck in SENDING since {} — marked FAILED; "
+                            + "retry it from the queue if it never arrived",
+                    message.getId(), PhoneUtils.mask(message.getRecipientPhone()), message.getCampaignId(),
+                    message.getUpdatedAt());
+        }
+        if (stale.size() >= STALE_SENDING_BATCH) {
+            log.warn("WhatsApp queue recovery stopped after {} message(s); the rest are handled on the next tick",
+                    stale.size());
+        }
+        return stale.size();
+    }
+
+    /**
      * Claims the next due message and marks it SENDING. Runs in its own transaction with a
      * pessimistic lock so two app instances can never claim the same row.
      *
@@ -378,6 +438,15 @@ public class WhatsAppOutboundService {
                     queued.size(), LocalDateTime.now());
         }
         return queued.size();
+    }
+
+    /**
+     * Persists a row the dispatcher changed itself, such as a refreshed activation link that had
+     * to be rewritten before the message could be sent.
+     */
+    @Transactional
+    public void saveMessage(WhatsAppOutboundMessage message) {
+        outboundRepository.save(message);
     }
 
     @Transactional

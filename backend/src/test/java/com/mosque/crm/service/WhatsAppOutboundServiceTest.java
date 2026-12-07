@@ -443,6 +443,38 @@ class WhatsAppOutboundServiceTest {
         verify(outboundRepository, never()).findQueuedForUpdate();
     }
 
+    @Test
+    void aMessageLeftInSendingByADeadWorkerIsRecoveredAsFailedNotResent() {
+        WhatsAppOutboundMessage stuck = message(WhatsAppOutboundMessage.Status.SENDING);
+        stuck.setId(189L);
+        stuck.setWaMessageId(null);
+        when(outboundRepository.findStaleSendingForUpdate(any(LocalDateTime.class), any(PageRequest.class)))
+                .thenReturn(java.util.List.of(stuck));
+        when(outboundRepository.save(any(WhatsAppOutboundMessage.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        int recovered = service.reapStaleSending(10);
+
+        assertThat(recovered).isEqualTo(1);
+        assertThat(stuck.getStatus()).isEqualTo(WhatsAppOutboundMessage.Status.FAILED);
+        assertThat(stuck.getLastError()).contains("Interrupted while sending");
+        verify(outboundRepository).save(stuck);
+    }
+
+    @Test
+    void staleSendingSweepOnlyLooksAtRowsOlderThanTheThreshold() {
+        when(outboundRepository.findStaleSendingForUpdate(any(LocalDateTime.class), any(PageRequest.class)))
+                .thenReturn(java.util.List.of());
+
+        LocalDateTime before = LocalDateTime.now();
+        assertThat(service.reapStaleSending(10)).isZero();
+
+        org.mockito.ArgumentCaptor<LocalDateTime> cutoff =
+                org.mockito.ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(outboundRepository).findStaleSendingForUpdate(cutoff.capture(), any(PageRequest.class));
+        assertThat(cutoff.getValue()).isBeforeOrEqualTo(before.minusMinutes(10));
+    }
+
     private WhatsAppOutboundMessage message(String status) {
         WhatsAppOutboundMessage message = new WhatsAppOutboundMessage();
         message.setId(42L);

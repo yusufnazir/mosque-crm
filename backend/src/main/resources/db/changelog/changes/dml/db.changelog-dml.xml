@@ -98,4 +98,7 @@
 
     <!-- Quieter WhatsApp pacing: 8/hour, 40/day, 180-360 s cold delay for existing installations -->
     <include file="db/changelog/changes/dml/244-tighten-whatsapp-pacing.xml"/>
+
+    <!-- Revive delivered-but-expired activation links (30-day lifetime, re-created from the outbox) -->
+    <include file="db/changelog/changes/dml/245-revive-expired-activation-tokens.xml"/>
 </databaseChangeLog>

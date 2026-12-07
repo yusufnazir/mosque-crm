@@ -48,7 +48,7 @@ import com.mosque.crm.util.PhoneUtils;
 public class JoinRequestService {
 
     private static final Logger log = LoggerFactory.getLogger(JoinRequestService.class);
-    private static final int APPROVAL_TOKEN_HOURS = 72;
+    private static final int APPROVAL_TOKEN_HOURS = ActivationLinkService.ACTIVATION_TOKEN_TTL_DAYS * 24;
 
     private final JoinRequestRepository joinRequestRepository;
     private final OrganizationRepository organizationRepository;
@@ -494,7 +494,7 @@ public class JoinRequestService {
     private String issueActivationLink(User user, Organization org) {
         String setupToken = UUID.randomUUID().toString();
         passwordResetTokenRepository.save(new PasswordResetToken(user, setupToken,
-                LocalDateTime.now().plusHours(APPROVAL_TOKEN_HOURS)));
+                LocalDateTime.now().plusDays(ActivationLinkService.ACTIVATION_TOKEN_TTL_DAYS)));
         return buildOrgUrl(org.getHandle(), "/reset-password?token=" + setupToken);
     }
 

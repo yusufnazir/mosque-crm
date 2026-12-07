@@ -335,7 +335,7 @@ public class EmailService {
                 Please visit the link below to set your password:
                 %s
 
-                This link will expire in 72 hours.
+                This link will expire in 30 days.
 
                 Best regards,
                 %s Team

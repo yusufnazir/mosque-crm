@@ -21,7 +21,7 @@ Your application is now waiting for an administrator of the organization. If you
 
 ### 1.2 Choose your password after approval
 
-When your application is approved, you receive a message from {{organization.name}} (by email or WhatsApp) with a personal activation link. This link is valid for 72 hours.
+When your application is approved, you receive a message from {{organization.name}} (by email or WhatsApp) with a personal activation link. This link is valid for 30 days.
 
 1. Open the link. It takes you to a page where you set a new password.
 2. Type your new password twice. It must be at least **6 characters**.

@@ -27,7 +27,9 @@ import com.mosque.crm.repository.WhatsAppOutboundRepository;
  *
  * <p>The queued rows already contain the per-member link and username. Those two values are
  * lifted out of the stored text and fed to the tenant's current "Member account created —
- * WhatsApp" template; attachments, pacing and the 72-hour token stay untouched.</p>
+ * WhatsApp" template; attachments and pacing stay untouched. The token itself is refreshed by
+ * {@link ActivationLinkService} at send time, so a message that waited in the queue still
+ * carries a working link.</p>
  */
 @Service
 public class AccountMessageQueueService {

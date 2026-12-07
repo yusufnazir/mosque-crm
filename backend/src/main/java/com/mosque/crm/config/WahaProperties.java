@@ -106,6 +106,13 @@ public class WahaProperties {
     private int restrictedHoldMinutes = 120;
 
     /**
+     * How long a row may stay in SENDING before the sweeper assumes the worker that claimed it
+     * died mid-send (process killed, host rebooted). Recovery only, never a resend: the row is
+     * marked FAILED so an administrator can decide whether to retry it.
+     */
+    private int staleSendingMinutes = 10;
+
+    /**
      * Error-text fragments that mean "this number is restricted", not "this message is bad"
      * (comma separated, matched case-insensitively against WAHA's response body).
      */
@@ -202,6 +209,9 @@ public class WahaProperties {
 
     public int getRestrictedHoldMinutes() { return restrictedHoldMinutes; }
     public void setRestrictedHoldMinutes(int restrictedHoldMinutes) { this.restrictedHoldMinutes = restrictedHoldMinutes; }
+
+    public int getStaleSendingMinutes() { return staleSendingMinutes; }
+    public void setStaleSendingMinutes(int staleSendingMinutes) { this.staleSendingMinutes = staleSendingMinutes; }
 
     public String getRestrictedKeywords() { return restrictedKeywords; }
     public void setRestrictedKeywords(String restrictedKeywords) { this.restrictedKeywords = restrictedKeywords; }

@@ -49,7 +49,7 @@
                             </div>
                             
                             <p style="margin: 0 0 20px 0; color: #4b5563; font-size: 16px; line-height: 1.6;">
-                                Click the button below to set your password. This link will expire in 72 hours.
+                                Click the button below to set your password. This link will expire in 30 days.
                             </p>
                             
                             <!-- Button -->

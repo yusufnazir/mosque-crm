@@ -44,6 +44,7 @@ Resolution order: `configurations` row → environment variable → the default 
 | Read timeout | `WAHA_READ_TIMEOUT_MILLIS` | — | ms | `20000` | `WahaClient` (restart-bound) |
 | Retries before giving up | `WAHA_MAX_ATTEMPTS` | `WAHA_MAX_ATTEMPTS` | int | `3` | `WhatsAppOutboundService.markAttemptFailed` |
 | Hold-back when a number is offline | `WAHA_OFFLINE_RETRY_MINUTES` | — | minutes | `5` | `WhatsAppDispatcher` (no attempt is consumed) |
+| Recovery of rows stuck in `SENDING` | `WAHA_STALE_SENDING_MINUTES` | — | minutes | `10` | `WhatsAppDispatcher` → `WhatsAppOutboundService.reapStaleSending` (row marked `FAILED`, never re-sent, §9) |
 | Back-off when the hourly cap is hit | `WAHA_CAP_RETRY_MINUTES` | — | minutes | `15` | `WhatsAppRateLimiter` |
 | Hold when WhatsApp reports the number as restricted | `WAHA_RESTRICTED_HOLD_MINUTES` | `WAHA_RESTRICTED_HOLD_MINUTES` | minutes | `120` | `WhatsAppDispatcher` |
 | Response fragments that mean "number restricted" | `WAHA_RESTRICTED_KEYWORDS` | `WAHA_RESTRICTED_KEYWORDS` | CSV | `restricted,restriction,temporarily blocked,blocked by whatsapp` | `WahaClient` |
@@ -293,3 +294,25 @@ Operationally, while the account is restricted:
 
 A full backlog after a long restriction is still a bulk burst. Resume in small daily batches, and
 prefer messaging people who wrote to the number (the `CONVERSATION` profile) over cold contacts.
+
+## 9. Messages stuck in `SENDING` (interrupted sends)
+
+Claiming a message sets `status = SENDING` in its own committed transaction, and the result is
+written afterwards (`markSent` / `markAttemptFailed` / `release` / `markSkipped`). If the JVM dies in
+between — a deploy, an OOM kill, a host reboot — or an exception other than a `WahaException`
+escapes `WhatsAppDispatcher.send`, the row stays `SENDING` forever. Nothing picks it up again (it no
+longer matches the `QUEUED` queries), and `countPendingForPhoneAndChannel` counts it as pending, so
+**every** new campaign for that number is skipped as `ALREADY_QUEUED`.
+
+Every `whatsapp.dispatcher` tick therefore starts with `WhatsAppOutboundService.reapStaleSending`:
+rows with `status = 'SENDING'` and `updated_at` older than `WAHA_STALE_SENDING_MINUTES` (default 10)
+are marked **`FAILED`** with `last_error = "Interrupted while sending: no result was recorded. Retry
+the message if it did not arrive."`, and a `WARN` names each one. The sweep runs before the
+`isConfigured()` and rate-limiter checks, so it also repairs rows while WAHA is unconfigured or
+inside quiet hours — it only needs the `whatsapp.dispatcher` job itself to be enabled.
+
+It deliberately **does not re-send**: nobody knows whether WAHA accepted the message, and a silent
+duplicate is worse than one the admin retries deliberately (the Retry action accepts `FAILED`).
+Recovery is intentionally a threshold, not a heartbeat — keep it well above the slowest real send
+(status check + typing simulation + `sendFile` upload), or a long-running send could be reaped by a
+second instance.

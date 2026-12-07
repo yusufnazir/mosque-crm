@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/Card';
 import { ApiClient } from '@/lib/api';
 import { UserDTO, CreateUserRequest, UpdateUserRequest, userApi } from '@/lib/userApi';
 import ToastNotification from '@/components/ToastNotification';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { useDateFormat } from '@/lib/DateFormatContext';
 import { useSubscription } from '@/lib/subscription/SubscriptionContext';
 import { useAuth } from '@/lib/auth/AuthContext';
@@ -66,6 +67,9 @@ export default function UsersPage() {
 
   // Delete confirmation
   const [deleteUserId, setDeleteUserId] = useState<number | null>(null);
+
+  // Enable/disable confirmation (null = dialog closed)
+  const [statusUser, setStatusUser] = useState<UserDTO | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -292,7 +296,8 @@ export default function UsersPage() {
                 {filteredUsers.map((user) => (
                   <div
                     key={user.id}
-                    className="p-4"
+                    onClick={() => openEditModal(user)}
+                    className="p-4 cursor-pointer hover:bg-gray-50 transition-colors"
                   >
                     <div className="flex items-start gap-3">
                       {/* Avatar */}
@@ -349,10 +354,16 @@ export default function UsersPage() {
                         {user.organizationName && (
                           <div className="text-xs text-gray-400 mt-1">{user.organizationName}</div>
                         )}
+                        <div className="text-xs text-gray-400 mt-1">
+                          {t('users.last_login')}: {user.lastLogin ? formatDate(user.lastLogin) : t('users.never_logged_in')}
+                        </div>
                         {/* Action buttons */}
                         <div className="flex items-center gap-4 mt-2 pt-2 border-t border-gray-100">
                           <button
-                            onClick={() => openEditModal(user)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditModal(user);
+                            }}
                             className="text-emerald-700 hover:text-emerald-900 transition-colors flex items-center gap-1 text-sm"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -363,7 +374,10 @@ export default function UsersPage() {
                           {!user.currentUser && (
                             <>
                               <button
-                                onClick={() => handleToggleEnabled(user)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setStatusUser(user);
+                                }}
                                 className={`${user.accountEnabled ? 'text-yellow-600 hover:text-yellow-800' : 'text-green-600 hover:text-green-800'} transition-colors flex items-center gap-1 text-sm`}
                               >
                                 {user.accountEnabled ? (
@@ -383,7 +397,10 @@ export default function UsersPage() {
                                 )}
                               </button>
                               <button
-                                onClick={() => setDeleteUserId(user.id)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteUserId(user.id);
+                                }}
                                 className="text-red-500 hover:text-red-700 transition-colors flex items-center gap-1 text-sm"
                               >
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -416,7 +433,20 @@ export default function UsersPage() {
                   </thead>
                   <tbody>
                     {filteredUsers.map((user) => (
-                      <tr key={user.id} className="border-b border-gray-100 hover:bg-gray-50">
+                      <tr
+                        key={user.id}
+                        onClick={() => openEditModal(user)}
+                        onKeyDown={(e) => {
+                          // Only the row itself: Enter/Space on an action button must not also open the modal.
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openEditModal(user);
+                          }
+                        }}
+                        tabIndex={0}
+                        className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer focus:outline-none focus:bg-emerald-50/60"
+                      >
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-1.5">
                             <span className="font-medium text-charcoal">{user.username}</span>
@@ -465,11 +495,16 @@ export default function UsersPage() {
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-gray-600 text-sm">{formatDate(user.lastLogin)}</td>
+                        <td className="py-3 px-4 text-gray-600 text-sm">
+                          {user.lastLogin ? formatDate(user.lastLogin) : t('users.never_logged_in')}
+                        </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2">
                             <button
-                              onClick={() => openEditModal(user)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditModal(user);
+                              }}
                               className="text-emerald-700 hover:text-emerald-900 transition-colors"
                               title={t('common.edit')}
                             >
@@ -480,7 +515,10 @@ export default function UsersPage() {
                             {!user.currentUser && (
                               <>
                                 <button
-                                  onClick={() => handleToggleEnabled(user)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setStatusUser(user);
+                                  }}
                                   className={`${user.accountEnabled ? 'text-yellow-600 hover:text-yellow-800' : 'text-green-600 hover:text-green-800'} transition-colors`}
                                   title={user.accountEnabled ? t('users.disable') : t('users.enable')}
                                 >
@@ -495,7 +533,10 @@ export default function UsersPage() {
                                   )}
                                 </button>
                                 <button
-                                  onClick={() => setDeleteUserId(user.id)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeleteUserId(user.id);
+                                  }}
                                   className="text-red-500 hover:text-red-700 transition-colors"
                                   title={t('common.delete')}
                                 >
@@ -666,29 +707,40 @@ export default function UsersPage() {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteUserId !== null && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" role="dialog" aria-modal="true">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm mx-4 p-6">
-            <h3 className="text-lg font-bold text-charcoal mb-2">{t('users.confirm_delete_title')}</h3>
-            <p className="text-gray-600 mb-6">{t('users.confirm_delete')}</p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setDeleteUserId(null)}
-                className="px-4 py-2 text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                onClick={handleDelete}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700 transition-colors"
-              >
-                {t('common.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Enable/disable confirmation */}
+      <ConfirmDialog
+        open={statusUser !== null}
+        title={statusUser?.accountEnabled
+          ? t('users.confirm_disable_title')
+          : t('users.confirm_enable_title')}
+        message={t(
+          statusUser?.accountEnabled ? 'users.confirm_disable' : 'users.confirm_enable',
+          { username: statusUser?.username ?? '' },
+        )}
+        confirmLabel={statusUser?.accountEnabled ? t('users.disable') : t('users.enable')}
+        cancelLabel={t('common.cancel')}
+        variant={statusUser?.accountEnabled ? 'warning' : 'default'}
+        onConfirm={() => {
+          const user = statusUser;
+          setStatusUser(null);
+          if (user) {
+            handleToggleEnabled(user);
+          }
+        }}
+        onCancel={() => setStatusUser(null)}
+      />
+
+      {/* Delete confirmation */}
+      <ConfirmDialog
+        open={deleteUserId !== null}
+        title={t('users.confirm_delete_title')}
+        message={t('users.confirm_delete')}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        variant="danger"
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteUserId(null)}
+      />
     </div>
   );
 }

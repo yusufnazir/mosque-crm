@@ -49,7 +49,7 @@
                             </div>
                             
                             <p style="margin: 0 0 20px 0; color: #4b5563; font-size: 16px; line-height: 1.6;">
-                                Klik op de onderstaande knop om uw wachtwoord in te stellen. Deze link verloopt over 72 uur.
+                                Klik op de onderstaande knop om uw wachtwoord in te stellen. Deze link verloopt over 30 dagen.
                             </p>
                             
                             <!-- Button -->

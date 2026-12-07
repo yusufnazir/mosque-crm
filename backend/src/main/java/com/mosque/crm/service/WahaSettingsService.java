@@ -309,6 +309,7 @@ public class WahaSettingsService {
         p.setReadTimeoutMillis(defaults.getReadTimeoutMillis());
         p.setOfflineRetryMinutes(defaults.getOfflineRetryMinutes());
         p.setCapRetryMinutes(defaults.getCapRetryMinutes());
+        p.setStaleSendingMinutes(defaults.getStaleSendingMinutes());
         p.setRestrictedHoldMinutes(resolveInt(KEY_RESTRICTED_HOLD_MINUTES, defaults.getRestrictedHoldMinutes()));
         String restrictedKeywords = resolveString(KEY_RESTRICTED_KEYWORDS, defaults.getRestrictedKeywords(),
                 defaults.getRestrictedKeywords());

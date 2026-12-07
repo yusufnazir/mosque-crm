@@ -244,7 +244,8 @@ public class MemberService {
                     // Deliver the password setup link: email first, WhatsApp when no email could be used
                     if (isNewUser) {
                         String setupToken = java.util.UUID.randomUUID().toString();
-                        java.time.LocalDateTime expiresAt = java.time.LocalDateTime.now().plusHours(72); // 72 hours for new accounts
+                        java.time.LocalDateTime expiresAt = java.time.LocalDateTime.now()
+                                .plusDays(ActivationLinkService.ACTIVATION_TOKEN_TTL_DAYS); // activation link
                         PasswordResetToken resetToken = new PasswordResetToken(user, setupToken, expiresAt);
                         passwordResetTokenRepository.save(resetToken);
 

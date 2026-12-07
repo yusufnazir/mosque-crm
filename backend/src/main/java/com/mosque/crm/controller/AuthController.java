@@ -1,5 +1,6 @@
 package com.mosque.crm.controller;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -116,6 +117,10 @@ public class AuthController {
         // Use the resolved username: a phone number may have been typed in another format
         User user = userRepository.findByUsername(userDetails.getUsername())
                 .orElseThrow(() -> new RuntimeException("User not found"));
+
+        // Record the successful sign-in so User Management can show when an account was last used.
+        user.setLastLogin(LocalDateTime.now());
+        userRepository.save(user);
 
         // Super admins must have null organizationId in the JWT so the tenant filter
         // is not applied and they can see data across all organizations.

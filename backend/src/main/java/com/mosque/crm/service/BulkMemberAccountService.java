@@ -209,8 +209,8 @@ public class BulkMemberAccountService {
     /**
      * Re-sends a fresh activation link to members that already have an account.
      *
-     * <p>No account, member link or role is created — only a new 72-hour set-password token for
-     * the linked user, so a resend never depends on whether the previous link is still valid. The
+     * <p>No account, member link or role is created — only a new set-password token for the
+     * linked user, so a resend never depends on whether the previous link is still valid. The
      * requested channel and attachment selection apply exactly as during creation.</p>
      */
     public List<MemberAccountResultDTO> resend(List<Long> personIds, AccountDeliveryChannel preferredChannel,
@@ -299,7 +299,8 @@ public class BulkMemberAccountService {
                     null, null, null);
         }
         String setupToken = UUID.randomUUID().toString();
-        tokens.saveAndFlush(new PasswordResetToken(user, setupToken, LocalDateTime.now().plusHours(72)));
+        tokens.saveAndFlush(new PasswordResetToken(user, setupToken,
+                LocalDateTime.now().plusDays(ActivationLinkService.ACTIVATION_TOKEN_TTL_DAYS)));
         log.info("Re-issued activation link organization={} person={} user={}",
                 organizationId, personId, user.getId());
         return new PendingActivation(new MemberAccountResultDTO(personId, personName(person),
@@ -349,7 +350,8 @@ public class BulkMemberAccountService {
         link.setUser(user);
         links.saveAndFlush(link);
         String setupToken = UUID.randomUUID().toString();
-        tokens.saveAndFlush(new PasswordResetToken(user, setupToken, LocalDateTime.now().plusHours(72)));
+        tokens.saveAndFlush(new PasswordResetToken(user, setupToken,
+                LocalDateTime.now().plusDays(ActivationLinkService.ACTIVATION_TOKEN_TTL_DAYS)));
         log.info("Created bulk member account organization={} person={} user={}",
                 organizationId, personId, user.getId());
         return new PendingActivation(result, person, user, setupToken);

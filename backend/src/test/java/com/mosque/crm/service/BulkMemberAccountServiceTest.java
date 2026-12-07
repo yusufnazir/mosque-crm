@@ -133,7 +133,8 @@ class BulkMemberAccountServiceTest {
         assertThat(linkCaptor.getValue().getPerson()).isSameAs(person);
         assertThat(linkCaptor.getValue().getOrganizationId()).isEqualTo(7L);
         assertThat(tokenCaptor.getValue().getExpiresAt())
-                .isBetween(before.plusHours(72), LocalDateTime.now().plusHours(72));
+                .isBetween(before.plusDays(ActivationLinkService.ACTIVATION_TOKEN_TTL_DAYS),
+                        LocalDateTime.now().plusDays(ActivationLinkService.ACTIVATION_TOKEN_TTL_DAYS));
         assertThat(tokenCaptor.getValue().isUsed()).isFalse();
     }
 

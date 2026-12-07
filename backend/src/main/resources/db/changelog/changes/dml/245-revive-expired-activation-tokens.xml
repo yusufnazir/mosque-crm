@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Revive the activation links that were already delivered before the 30-day lifetime existed.
+
+        Activation links used to be valid for 72 hours from the moment the account was created.
+        The WhatsApp outbox is paced (one message per few minutes, hourly/daily caps, quiet
+        hours), so a batch of new accounts can take days to drain: by the time a message left
+        the phone its link had already expired. Members who received such a message now see
+        "Invalid or expired reset token" in the browser.
+
+        Two steps make those links work again — without sending anybody a second message:
+
+        1. Every unused activation token is extended to 30 days from now. Activation tokens are
+           the only ones with a lifetime above one day (forgotten-password tokens live 30
+           minutes), so `TIMESTAMPDIFF(...) >= 1440` selects exactly them.
+        2. The nightly cleanup may already have deleted the row of an older link. Those tokens
+           are recovered from the outbox: every SENT activation message carries its URL in
+           `activation_url` (or, for rows older than that column, in `rendered_body`). The token
+           is re-inserted when no row for it exists any more.
+
+        New messages get a working link from the dispatcher itself (ActivationLinkService), so
+        this is a one-time repair for the backlog.
+    -->
+
+    <changeSet id="f245a6d3-9c41-4b28-8d7e-2a5f0c9b1e31" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="password_reset_tokens"/>
+        </preConditions>
+        <comment>Extend unused activation tokens (lifetime above one day) to 30 days from now</comment>
+        <sql>
+            UPDATE password_reset_tokens
+            SET expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY)
+            WHERE used = 0
+              AND TIMESTAMPDIFF(MINUTE, created_at, expires_at) >= 1440;
+        </sql>
+    </changeSet>
+
+    <changeSet id="f245a6d3-9c41-4b28-8d7e-2a5f0c9b1e32" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="password_reset_tokens"/>
+            <tableExists tableName="whatsapp_outbound_messages"/>
+        </preConditions>
+        <comment>Re-create activation tokens of delivered messages whose token row was already purged</comment>
+        <sql>
+            INSERT IGNORE INTO password_reset_tokens (user_id, token, expires_at, used, created_at)
+            SELECT u.id,
+                   SUBSTRING_INDEX(x.link, 'token=', -1),
+                   DATE_ADD(NOW(), INTERVAL 30 DAY),
+                   0,
+                   NOW()
+            FROM (
+                SELECT m.account_username,
+                       COALESCE(m.activation_url,
+                                REGEXP_SUBSTR(m.rendered_body, 'reset-password[?]token=[A-Za-z0-9-]+')) AS link
+                FROM whatsapp_outbound_messages m
+                WHERE m.status = 'SENT'
+                  AND m.account_username IS NOT NULL
+                  AND COALESCE(m.activation_url,
+                               REGEXP_SUBSTR(m.rendered_body, 'reset-password[?]token=[A-Za-z0-9-]+')) IS NOT NULL
+            ) x
+            JOIN users u ON LOWER(u.username) = LOWER(x.account_username)
+            WHERE LENGTH(SUBSTRING_INDEX(x.link, 'token=', -1)) >= 8;
+        </sql>
+    </changeSet>
+
+    <changeSet id="f245a6d3-9c41-4b28-8d7e-2a5f0c9b1e33" author="mosque-crm">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="sequences_"/>
+        </preConditions>
+        <comment>Keep the Hibernate TableGenerator sequence ahead of the rows inserted above</comment>
+        <sql>
+            UPDATE sequences_
+            SET PK_VALUE = GREATEST(PK_VALUE, (SELECT COALESCE(MAX(id), 0) + 1 FROM password_reset_tokens))
+            WHERE PK_NAME = 'password_reset_tokens_seq';
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

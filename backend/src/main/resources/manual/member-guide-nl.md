@@ -21,7 +21,7 @@ Uw aanvraag wacht nu op een beheerder van de organisatie. Heeft u een e-mailadre
 
 ### 1.2 Uw wachtwoord kiezen na goedkeuring
 
-Zodra uw aanvraag is goedgekeurd, ontvangt u een bericht van {{organization.name}} (per e-mail of WhatsApp) met een persoonlijke activeringslink. Deze link is 72 uur geldig.
+Zodra uw aanvraag is goedgekeurd, ontvangt u een bericht van {{organization.name}} (per e-mail of WhatsApp) met een persoonlijke activeringslink. Deze link is 30 dagen geldig.
 
 1. Open de link. U komt op een pagina waar u een nieuw wachtwoord instelt.
 2. Vul uw nieuwe wachtwoord twee keer in. Het wachtwoord moet minimaal **6 tekens** bevatten.

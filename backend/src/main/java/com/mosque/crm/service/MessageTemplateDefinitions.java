@@ -143,7 +143,7 @@ public final class MessageTemplateDefinitions {
               + "To activate your account and choose your password, open this link:\n"
               + "{{activation.url}}\n"
               + "\n"
-              + "The link is valid for 72 hours. If it has expired, ask us for a new one.\n"
+              + "The link is valid for 30 days. If it has expired, ask us for a new one.\n"
               + "\n"
               + "In the attachment you will find our member guide: how to sign in, how to reset your\n"
               + "password, how to register your own business in the directory, and where to find\n"
@@ -161,7 +161,7 @@ public final class MessageTemplateDefinitions {
               + "Activeer uw account en kies uw wachtwoord via deze link:\n"
               + "{{activation.url}}\n"
               + "\n"
-              + "De link is 72 uur geldig. Is de link verlopen? Vraag ons dan om een nieuwe.\n"
+              + "De link is 30 dagen geldig. Is de link verlopen? Vraag ons dan om een nieuwe.\n"
               + "\n"
               + "In de bijlage vindt u onze ledenhandleiding: inloggen, uw wachtwoord herstellen, uw\n"
               + "eigen bedrijf registreren in de gids, en waar u al het andere vindt. U kunt de\n"
@@ -175,11 +175,11 @@ public final class MessageTemplateDefinitions {
         Map<String, String> whatsappBodies = new LinkedHashMap<>();
         whatsappBodies.put(LANGUAGE_EN,
                 "Hi {{person.firstName}}, {{organization.name}} approved your membership request. "
-              + "Activate your account here: {{activation.url}} (valid for 72 hours). "
+              + "Activate your account here: {{activation.url}} (valid for 30 days). "
               + "Member guide: {{member.guide.url}}");
         whatsappBodies.put(LANGUAGE_NL,
                 "Hallo {{person.firstName}}, {{organization.name}} heeft uw lidmaatschapsaanvraag goedgekeurd. "
-              + "Activeer uw account via: {{activation.url}} (72 uur geldig). "
+              + "Activeer uw account via: {{activation.url}} (30 dagen geldig). "
               + "Ledenhandleiding: {{member.guide.url}}");
 
         return new MessageTemplateDefinition(
@@ -269,7 +269,7 @@ public final class MessageTemplateDefinitions {
               + "\n"
               + "Your username: {{account.username}}\n"
               + "\n"
-              + "Set your password with this link (valid for 72 hours):\n"
+              + "Set your password with this link (valid for 30 days):\n"
               + "{{activation.url}}\n"
               + "\n"
               + "Best regards,\n"
@@ -281,7 +281,7 @@ public final class MessageTemplateDefinitions {
               + "\n"
               + "Uw gebruikersnaam: {{account.username}}\n"
               + "\n"
-              + "Stel uw wachtwoord in via deze link (72 uur geldig):\n"
+              + "Stel uw wachtwoord in via deze link (30 dagen geldig):\n"
               + "{{activation.url}}\n"
               + "\n"
               + "Met vriendelijke groet,\n"
@@ -311,7 +311,7 @@ public final class MessageTemplateDefinitions {
               + "\n"
               + "{{organization.name}} has created a member account for you.\n"
               + "\n"
-              + "Set your password with this link (valid for 72 hours):\n"
+              + "Set your password with this link (valid for 30 days):\n"
               + "{{activation.url}}\n"
               + "\n"
               + "Your username: {{account.username}}{{documents.note}}");
@@ -320,7 +320,7 @@ public final class MessageTemplateDefinitions {
               + "\n"
               + "{{organization.name}} heeft een ledenaccount voor u aangemaakt.\n"
               + "\n"
-              + "Stel uw wachtwoord in via deze link (72 uur geldig):\n"
+              + "Stel uw wachtwoord in via deze link (30 dagen geldig):\n"
               + "{{activation.url}}\n"
               + "\n"
               + "Uw gebruikersnaam: {{account.username}}{{documents.note}}");
